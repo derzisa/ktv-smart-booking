@@ -5,9 +5,12 @@
 - **项目是什么、技术栈、目录结构、怎么启动 → 看 [`README.md`](README.md)**（本手册不再重复）。
 - 改接口/字段前读 [`docs/api/openapi.yaml`](docs/api/openapi.yaml)；代码风格补充看 [`docs/standards/类内方法排布.md`](docs/standards/类内方法排布.md)。
 - 冲突优先级：**User 最新明确指令 > 本手册 > `docs/api/openapi.yaml` > `docs/standards/类内方法排布.md`**。
-- **任务与提交纪律**：
-  - 只改任务/需求 Scope 内的文件；一次改动只做一件事；一个任务一个 commit（代码 + 测试 + 记录同一提交）。
-  - 未经授权不直接改 `main`、不推远端；提交前跑相关测试，不留调试代码与临时文件。
+- **Git 分支与提交纪律**：
+  - `main` 受保护：不直接向 `main` 提交或推送、不对共享分支 `--force`；任务分支从最新 `main` 切出，完成后 `rebase main`，用 `--no-ff` 合并回 `main` 并删除任务分支。
+  - 分支命名：`<type>/<area>/<YYYYMMDD>-<slug>`，例如 `feat/be/20261228-booking-cancel`；`<type>` ∈ `feat | fix | refactor | docs | test | chore`；`<area>` ∈ `be | h5 | adm | infra | docs`；`<slug>` 小写连字符。
+  - 提交信息：`<type>(<scope>): <中文简述>`，例如 `fix(booking): 修复超时关单重复释放`；一个分支只做一个任务，一个任务一个 commit（代码 + 测试 + 相关文档同一提交），不碎提交、不水提交。
+  - 只改任务/需求 Scope 内的文件；未经授权不提交、不推远端；提交前跑相关测试，不留调试代码与临时文件。
+  - 禁止提交 `target/`、`node_modules/`、`dist/`、`.idea/`、`.env`、日志、截图等本地文件。
   - 高危改动（并发/锁/状态机/调度）必须补测试并逐行评审。
 - **不许凭记忆或聊天印象写代码**；不确定就查代码、跑命令、查契约，查不到就说"无法判断"，不许编。
 - **不许把"生成了代码"说成"完成了"**：完成 = 编译通过 + 测试通过 + 满足验收标准。
