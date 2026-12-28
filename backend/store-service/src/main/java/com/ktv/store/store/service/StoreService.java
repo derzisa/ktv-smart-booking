@@ -6,11 +6,17 @@ import com.ktv.store.store.dto.StoreQueryDTO;
 import com.ktv.store.store.dto.StoreSaveDTO;
 import com.ktv.store.store.dto.StoreUpdateDTO;
 import com.ktv.store.store.entity.StoreDO;
+import com.ktv.store.store.vo.StoreRegionVO;
 import com.ktv.store.store.vo.StoreVO;
+
+import java.util.List;
 
 public interface StoreService extends IService<StoreDO> {
     //分页查询门店
     PageResult<StoreVO> pageQueryStore(StoreQueryDTO queryDTO);
+
+    //查询门店省市区去重列表
+    List<StoreRegionVO> listStoreRegions(String status);
 
     //新增门店
     void addStore(StoreSaveDTO saveDTO);

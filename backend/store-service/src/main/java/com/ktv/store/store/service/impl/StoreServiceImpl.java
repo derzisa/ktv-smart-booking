@@ -12,6 +12,7 @@ import com.ktv.store.store.dto.StoreUpdateDTO;
 import com.ktv.store.store.entity.StoreDO;
 import com.ktv.store.store.mapper.StoreMapper;
 import com.ktv.store.store.service.StoreService;
+import com.ktv.store.store.vo.StoreRegionVO;
 import com.ktv.store.store.vo.StoreVO;
 import org.springframework.beans.BeanUtils;
 import org.springframework.stereotype.Service;
@@ -34,6 +35,7 @@ public class StoreServiceImpl extends ServiceImpl<StoreMapper, StoreDO> implemen
         String keyword = queryDTO.getKeyword();
         queryWrapper
                 .like(StringUtils.hasText(queryDTO.getCity()), StoreDO::getCity, queryDTO.getCity())
+                .eq(StringUtils.hasText(queryDTO.getDistrict()), StoreDO::getDistrict, queryDTO.getDistrict())
                 .like(StringUtils.hasText(queryDTO.getName()), StoreDO::getName, queryDTO.getName())
                 .like(StringUtils.hasText(queryDTO.getAddress()), StoreDO::getAddress, queryDTO.getAddress())
                 .eq(StringUtils.hasText(queryDTO.getStatus()), StoreDO::getBusinessStatus, queryDTO.getStatus())
@@ -58,6 +60,22 @@ public class StoreServiceImpl extends ServiceImpl<StoreMapper, StoreDO> implemen
         }).toList();
         //5、返回vo
         return new PageResult<>(vos, storeDOPage.getTotal(), queryDTO.getPage(), queryDTO.getSize());
+    }
+
+    @Override
+    public List<StoreRegionVO> listStoreRegions(String status) {
+        LambdaQueryWrapper<StoreDO> queryWrapper = new LambdaQueryWrapper<>();
+        queryWrapper
+                .select(StoreDO::getProvince, StoreDO::getCity, StoreDO::getDistrict)
+                .eq(StringUtils.hasText(status), StoreDO::getBusinessStatus, status)
+                .groupBy(StoreDO::getProvince, StoreDO::getCity, StoreDO::getDistrict)
+                .orderByAsc(StoreDO::getProvince, StoreDO::getCity, StoreDO::getDistrict);
+
+        return list(queryWrapper).stream().map(d -> {
+            StoreRegionVO v = new StoreRegionVO();
+            BeanUtils.copyProperties(d, v);
+            return v;
+        }).toList();
     }
 
     @Override

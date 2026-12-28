@@ -6,10 +6,13 @@ import com.ktv.store.store.dto.StoreQueryDTO;
 import com.ktv.store.store.dto.StoreSaveDTO;
 import com.ktv.store.store.dto.StoreUpdateDTO;
 import com.ktv.store.store.service.StoreService;
+import com.ktv.store.store.vo.StoreRegionVO;
 import com.ktv.store.store.vo.StoreVO;
 import lombok.RequiredArgsConstructor;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
+
+import java.util.List;
 
 @RestController
 @RequestMapping("/api/stores")
@@ -24,6 +27,15 @@ public class StoreController {
     @GetMapping
     public Result<PageResult<StoreVO>> pageQueryStore(StoreQueryDTO queryDTO) {
         return Result.ok(storeService.pageQueryStore(queryDTO));
+    }
+
+    /**
+     * 查询门店省市区去重列表（H5 城市/区县筛选）
+     */
+    @GetMapping("/regions")
+    public Result<List<StoreRegionVO>> listStoreRegions(
+            @RequestParam(value = "status", required = false) String status) {
+        return Result.ok(storeService.listStoreRegions(status));
     }
 
     /**
