@@ -127,6 +127,34 @@ const STORES: StoreVO[] = [
     closeTime: '02:00',
     contactNumber: '000-0000-0008',
   },
+  {
+    id: '2009',
+    name: '示例 KTV · 桂南示例店',
+    city: '南宁市',
+    province: '广西壮族自治区',
+    district: '青秀区',
+    address: '示例民族大道 1 号示例广场 2 层',
+    status: 'OPEN',
+    longitude: 108.33,
+    latitude: 22.82,
+    openTime: '10:00',
+    closeTime: '02:00',
+    contactNumber: '000-0000-0009',
+  },
+  {
+    id: '2010',
+    name: '示例 KTV · 桂北示例店',
+    city: '桂林市',
+    province: '广西壮族自治区',
+    district: '七星区',
+    address: '示例漓江路 8 号示例中心 3 层',
+    status: 'OPEN',
+    longitude: 110.30,
+    latitude: 25.27,
+    openTime: '10:00',
+    closeTime: '02:00',
+    contactNumber: '000-0000-0010',
+  },
 ]
 
 /** 包厢类型全局（storeId 返回 null） */
@@ -199,12 +227,16 @@ const listStores: MockHandler = (config) => {
   }
 
   const params = readParams(config)
+  const province = readString(params, 'province')
   const city = readString(params, 'city')
   const district = readString(params, 'district')
   const status = readString(params, 'status')
   const keyword = readString(params, 'keyword').trim().toLowerCase()
 
   let rows = STORES
+  if (province) {
+    rows = rows.filter((store) => store.province === province)
+  }
   if (city) {
     rows = rows.filter((store) => store.city === city)
   }
@@ -231,7 +263,7 @@ const listStores: MockHandler = (config) => {
   return { code: 0, message: 'OK', data, delay: 450 }
 }
 
-/** openapi v4.5.0：从门店表按 status 过滤后聚合去重 province/city/district，按省/市/区升序 */
+/** openapi v4.5.1：从门店表按 status 过滤后聚合去重 province/city/district，按省/市/区升序 */
 const listStoreRegions: MockHandler = (config) => {
   const failed = failIfError()
   if (failed) {

@@ -19,6 +19,8 @@ import type {
 export interface StoreListQuery {
   page?: number
   size?: number
+  /** 省份精确筛选（openapi v4.5.1，选项来自 GET /stores/regions） */
+  province?: string
   city?: string
   /** 区县精确筛选（openapi v4.5.0，选项来自 GET /stores/regions） */
   district?: string
