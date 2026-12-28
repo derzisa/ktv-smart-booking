@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: KTV 预约平台 API（phase 1）
-  version: 4.5.0
+  version: 4.5.1
   description: |
     phase 1 全量契约：认证、门店域、用户域、预约/订单/模拟支付/设备事件。
     响应三字段 {code,message,data}；code=0 成功；Long ID 序列化为字符串；
@@ -284,6 +284,10 @@ paths:
       parameters:
         - { $ref: '#/components/parameters/Page' }
         - { $ref: '#/components/parameters/Size' }
+        - name: province
+          in: query
+          schema: { type: string }
+          description: 省份精确筛选（与 city/district/name/address/status/keyword 为 AND；H5 选项来自 /api/stores/regions）
         - name: city
           in: query
           schema: { type: string }
