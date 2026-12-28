@@ -6,6 +6,7 @@ import type {
   RoomStatus,
   RoomTypeVO,
   RoomVO,
+  StoreRegionVO,
   StoreStatus,
   StoreVO,
 } from '@/types/store'
@@ -19,18 +20,23 @@ export interface StoreListQuery {
   page?: number
   size?: number
   city?: string
+  /** 区县精确筛选（openapi v4.5.0，选项来自 GET /stores/regions） */
+  district?: string
   status?: StoreStatus
-  /**
-   * 门店名/地址模糊搜索。
-   * ⚠ 该参数**尚未进入契约**（openapi v1.4.0 的 /api/stores 只有 page/size/city/status），
-   * 属 user-web-spec §6-1 待后端增量的需求；后端未实现前只有 mock 生效，传了也会被忽略。
-   */
+  /** 门店名称/地址/城市模糊搜索（openapi v4.5.0 已收录） */
   keyword?: string
 }
 
 /** GET /api/stores —— 门店列表（分页） */
 export function listStores(params: StoreListQuery = {}): Promise<PageResult<StoreVO>> {
   return request.get<PageResult<StoreVO>>('/stores', { params })
+}
+
+/** GET /api/stores/regions —— 门店省/市/区县去重列表（仅 status 有值时传参） */
+export function listStoreRegions(status?: StoreStatus): Promise<StoreRegionVO[]> {
+  return request.get<StoreRegionVO[]>('/stores/regions', {
+    params: status ? { status } : {},
+  })
 }
 
 /** GET /api/stores/{id} —— 门店详情，不存在时后端回 404 / code 40401 */

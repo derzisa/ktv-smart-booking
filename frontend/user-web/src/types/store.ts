@@ -28,6 +28,13 @@ export interface StoreVO {
   isArchive?: number
 }
 
+/** GET /api/stores/regions —— 门店表实时聚合的省/市/区县去重项（openapi v4.5.0） */
+export interface StoreRegionVO {
+  province: string
+  city: string
+  district: string
+}
+
 /** 包厢状态：ENABLED 可用 / DISABLED 停用 / MAINTENANCE 维护中 */
 export type RoomStatus = 'ENABLED' | 'DISABLED' | 'MAINTENANCE'
 
