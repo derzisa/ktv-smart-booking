@@ -1,27 +1,53 @@
 :root {
-  /* M4-18 统一色板（契约 §三）：六页只引用这些 token，禁止各页写死品牌色 */
-  --brand-green: #22c55e;
-  --brand-green-deep: #16a34a;
-  --brand-green-soft: #eaf9ee;
-  --price-orange: #ff7a00;
-  --price-orange-soft: #fff4e5;
-  --text-main: #1f2329;
-  --text-sub: #8a8f99;
-  --page-bg: #f5f6f7;
+  /* Night Signal 设计定稿 tokens */
+  --ink: #0B0E24;
+  --ink-2: #151A3A;
+  --ink-3: #232A57;
+  --primary: #2B3AF5;
+  --primary-deep: #1B28D6;
+  --primary-soft: #ECEFFF;
+  --primary-soft-2: #DDE2FF;
+  --accent: #FF5B2C;
+  --accent-ink: #C23A0E;
+  --accent-soft: #FFEEE7;
+  --amber: #8A4F00;
+  --amber-soft: #FFF3DC;
+  --danger: #B32635;
+  --danger-soft: #FDECEC;
+  --bg: #F3F4FA;
+  --surface: #FFFFFF;
+  --surface-2: #F7F8FD;
+  --line: #E4E7F2;
+  --line-2: #D4D8EA;
+  --t1: #10142E;
+  --t2: #3E456A;
+  --t3: #555C82;
+  --t4: #666C8E;
+  --font: 'HarmonyOS Sans SC', 'PingFang SC', 'MiSans', 'Noto Sans SC', 'Microsoft YaHei UI', 'Microsoft YaHei', system-ui, sans-serif;
+  --num: 'DIN Alternate', 'Bahnschrift', 'Avenir Next Condensed', 'Roboto Condensed', 'Segoe UI', var(--font);
+  --r-card: 20px;
+  --r-md: 14px;
+  --r-sm: 10px;
 
-  /* 品牌绿：沿用原型（浅绿渐变 + 深绿文字） */
-  --ktv-brand: var(--brand-green-deep);
-  --ktv-brand-deep: var(--brand-green-deep);
-  --ktv-gradient: linear-gradient(180deg, #e8fbdc 0%, #c3f2a6 55%, #f7f8fa 100%);
-  --ktv-gradient-btn: linear-gradient(90deg, #d7f9b8 0%, #a8ef86 100%);
-  --ktv-color-text: var(--text-main);
-  --ktv-color-text-weak: var(--text-sub);
-  --ktv-color-bg: var(--page-bg);
-  --ktv-color-border: #ebedf0;
-  --ktv-radius: 12px;
-
-  /* Vant 主色统一到品牌绿 */
-  --van-primary-color: var(--brand-green-deep);
+  /* Vant 全局变量对齐新主题 */
+  --van-primary-color: var(--primary);
+  --van-danger-color: var(--danger);
+  --van-text-color: var(--t1);
+  --van-text-color-2: var(--t2);
+  --van-text-color-3: var(--t3);
+  --van-background: var(--bg);
+  --van-background-2: var(--surface);
+  --van-border-color: var(--line);
+  --van-button-primary-background: var(--primary);
+  --van-button-primary-border-color: var(--primary);
+  --van-button-danger-background: var(--danger);
+  --van-button-danger-border-color: var(--danger);
+  --van-nav-bar-background: var(--surface);
+  --van-nav-bar-title-text-color: var(--t1);
+  --van-nav-bar-icon-color: var(--t1);
+  --van-popup-round-border-radius: 26px;
+  --van-toast-background: rgba(11, 14, 36, 0.92);
+  --van-dialog-border-radius: 22px;
   color-scheme: light;
 }
 
@@ -37,14 +63,23 @@ body,
 
 body {
   margin: 0;
-  background: var(--ktv-color-bg);
-  color: var(--ktv-color-text);
-  font-family: -apple-system, BlinkMacSystemFont, 'Helvetica Neue', Helvetica,
-    'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
+  background: var(--bg);
+  color: var(--t1);
+  font-family: var(--font);
   font-size: 14px;
   line-height: 1.5;
+  font-variant-numeric: tabular-nums;
   -webkit-font-smoothing: antialiased;
   -webkit-text-size-adjust: 100%;
+}
+
+button {
+  font-family: inherit;
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: not-allowed;
 }
 
 a {
@@ -52,45 +87,490 @@ a {
   text-decoration: none;
 }
 
+img {
+  max-width: 100%;
+}
+
 .ktv-page {
-  min-height: 100%;
+  min-height: 100vh;
+  background: var(--bg);
+  color: var(--t1);
 }
 
-/* 顶部品牌渐变区：首页与门店列表共用的"原型气质" */
-.ktv-hero {
-  padding: 12px 12px 16px;
-  background: var(--ktv-gradient);
+.ktv-card,
+.k-card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-card);
 }
 
-.ktv-section {
-  margin: 12px 12px 0;
+/* 通用顶栏（替代旧 van-nav-bar 外观；高度不含手机壳假状态栏） */
+.k-topbar {
+  flex: 0 0 auto;
+  height: calc(48px + env(safe-area-inset-top));
+  padding: env(safe-area-inset-top) 6px 0;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  background: var(--bg);
+  position: relative;
+  z-index: 15;
 }
 
-.ktv-section__title {
-  margin: 0 0 8px 4px;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--ktv-color-text-weak);
-}
-
-.ktv-card {
+.k-topbar--white {
   background: #fff;
-  border-radius: var(--ktv-radius);
+  border-bottom: 1px solid var(--line);
 }
 
-/* 原型里的绿色主按钮（浅绿渐变 + 深绿字） */
-.ktv-btn-brand {
-  border: none;
-  background: var(--ktv-gradient-btn);
-  color: #1f5314;
+.k-topbar__title {
+  flex: 1;
+  min-width: 0;
+  text-align: center;
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--t1);
+  letter-spacing: 0.2px;
+}
+
+.k-iconbtn {
+  width: 44px;
+  height: 44px;
+  border: 0;
+  background: transparent;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--t1);
+  border-radius: 50%;
+  padding: 0;
+  flex: 0 0 44px;
+}
+
+.k-iconbtn svg {
+  width: 22px;
+  height: 22px;
+}
+
+.k-iconbtn:active {
+  background: rgba(16, 20, 46, 0.06);
+}
+
+.k-spacer {
+  width: 44px;
+  height: 44px;
+  flex: 0 0 44px;
+}
+
+/* 按钮 */
+.k-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 48px;
+  padding: 0 20px;
+  border-radius: 14px;
+  border: 1px solid transparent;
+  background: transparent;
+  font-family: var(--font);
+  font-size: 15px;
+  font-weight: 700;
+  white-space: nowrap;
+  letter-spacing: 0.2px;
+  color: var(--t1);
+}
+
+.k-btn:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+.k-btn--sm {
+  height: 44px;
+  padding: 0 14px;
+  font-size: 14px;
+  border-radius: 12px;
   font-weight: 600;
 }
 
-/*
- * 桌面端说明（M3-08）：
- * 页面按 375 基准做 px→vw，浏览器窗口一放大，所有尺寸按视口宽度等比放大，这是 vw 方案的预期行为。
- * 曾尝试给 #app 加 max-width:430px 的"手机壳"，实测无效：
- * 容器虽被限制到 430px，内部 vw 仍按 1200px 视口换算（1 设计 px ≈ 3.2 真实 px），内容会撑破壳子。
- * 要真正做桌面适配，需要把 vw 换成 rem + 根字号上限（全局改造），不在本任务范围。
- * 验收口径：DevTools 选 iPhone 375 视口，或真机。
- */
+.k-btn--block {
+  display: flex;
+  width: 100%;
+}
+
+.k-btn--grow {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.k-btn--primary {
+  background: var(--primary);
+  color: #fff;
+}
+
+.k-btn--primary:active:not(:disabled) {
+  background: var(--primary-deep);
+}
+
+.k-btn--ghost {
+  background: #fff;
+  border-color: var(--line-2);
+  color: var(--t1);
+}
+
+.k-btn--ghost:active:not(:disabled) {
+  background: var(--surface-2);
+}
+
+.k-btn--soft {
+  background: var(--primary-soft);
+  color: var(--primary-deep);
+}
+
+.k-btn--danger {
+  background: var(--danger);
+  color: #fff;
+}
+
+.k-btn--danger-ghost {
+  background: #fff;
+  border-color: #F0C2C7;
+  color: var(--danger);
+}
+
+.k-btn--sm-danger {
+  background: #fff;
+  border-color: #F0C2C7;
+  color: var(--danger);
+  height: 44px;
+  padding: 0 14px;
+  font-size: 14px;
+  border-radius: 12px;
+  font-weight: 600;
+}
+
+.k-btn:disabled,
+.k-btn--disabled {
+  background: #E6E8F3;
+  color: #5F6588;
+  border-color: transparent;
+  transform: none;
+}
+
+.k-btn svg {
+  width: 16px;
+  height: 16px;
+}
+
+.spinner {
+  display: inline-block;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: 2px solid currentColor;
+  border-top-color: transparent;
+  animation: k-spin 0.8s linear infinite;
+  flex: 0 0 auto;
+}
+
+@keyframes k-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* 标签 */
+.tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 9px;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+  line-height: 1;
+  flex: 0 0 auto;
+}
+
+.tag--dot::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.tag--free,
+.tag--ok {
+  background: var(--primary-soft);
+  color: var(--primary-deep);
+}
+
+.tag--busy,
+.tag--warn {
+  background: var(--amber-soft);
+  color: var(--amber);
+}
+
+.tag--danger {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.tag--muted {
+  background: #EEF0F7;
+  color: var(--t3);
+}
+
+.tag--ink {
+  background: var(--ink);
+  color: #fff;
+}
+
+.tag--onink {
+  background: rgba(255, 255, 255, 0.14);
+  color: #fff;
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
+  padding: 0 9px;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+  flex: 0 0 auto;
+  line-height: 1;
+}
+
+.chip--ok {
+  background: var(--primary-soft);
+  color: var(--primary-deep);
+}
+
+.chip--warn {
+  background: var(--amber-soft);
+  color: var(--amber);
+}
+
+.chip--danger {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.chip--muted {
+  background: #EEF0F7;
+  color: var(--t3);
+}
+
+.chip--ghost {
+  background: var(--surface-2);
+  color: var(--t2);
+  border: 1px solid var(--line);
+}
+
+/* 日期与房型筛选 */
+.date-chips {
+  display: flex;
+  gap: 8px;
+}
+
+.date-chip {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 60px;
+  border-radius: 14px;
+  border: 1px solid var(--line);
+  background: #fff;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  color: var(--t1);
+  padding: 0;
+  font-family: var(--font);
+}
+
+.date-chip em {
+  font-style: normal;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--t3);
+}
+
+.date-chip b {
+  font-family: var(--num);
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 0.2px;
+}
+
+.date-chip.is-active {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: #fff;
+}
+
+.date-chip.is-active em {
+  color: rgba(255, 255, 255, 0.76);
+}
+
+.type-chips {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding-bottom: 2px;
+  scrollbar-width: none;
+}
+
+.type-chips::-webkit-scrollbar {
+  display: none;
+}
+
+.type-chip {
+  flex: 0 0 auto;
+  height: 44px;
+  padding: 0 14px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: #fff;
+  font-size: 14px;
+  font-weight: 600;
+  font-family: var(--font);
+  color: var(--t2);
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.type-chip small {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--t3);
+}
+
+.type-chip.is-active {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: #fff;
+}
+
+.type-chip.is-active small {
+  color: rgba(255, 255, 255, 0.76);
+}
+
+/* 加载 / 空 / 失败三态 */
+.skel {
+  position: relative;
+  overflow: hidden;
+  background: #E8EAF4;
+  border-radius: 8px;
+}
+
+.skel::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  transform: translateX(-100%);
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.7), transparent);
+  animation: k-shimmer 1.4s infinite;
+}
+
+@keyframes k-shimmer {
+  100% {
+    transform: translateX(100%);
+  }
+}
+
+.guide {
+  background: #fff;
+  border: 1px dashed var(--line-2);
+  border-radius: 20px;
+  padding: 26px 16px;
+  text-align: center;
+}
+
+.guide__ico {
+  width: 48px;
+  height: 48px;
+  margin: 0 auto;
+  border-radius: 16px;
+  background: var(--primary-soft);
+  color: var(--primary);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.guide__ico svg {
+  width: 22px;
+  height: 22px;
+}
+
+.guide b {
+  display: block;
+  margin-top: 12px;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--t1);
+}
+
+.guide p {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: var(--t3);
+}
+
+.guide .k-btn {
+  margin-top: 14px;
+}
+
+.err-panel {
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  padding: 28px 18px;
+  text-align: center;
+}
+
+.err-panel__ico {
+  width: 48px;
+  height: 48px;
+  margin: 0 auto;
+  border-radius: 16px;
+  background: var(--danger-soft);
+  color: var(--danger);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.err-panel__ico svg {
+  width: 22px;
+  height: 22px;
+}
+
+.err-panel b {
+  display: block;
+  margin-top: 12px;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--t1);
+}
+
+.err-panel p {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: var(--t3);
+  word-break: break-word;
+}
+
+.err-panel .k-btn {
+  margin-top: 14px;
+  min-width: 108px;
+}

@@ -1,18 +1,15 @@
 <script setup lang="ts">
 import { computed, onActivated, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { showConfirmDialog, showToast } from 'vant'
-import PlaceholderEntry from '@/components/PlaceholderEntry.vue'
+import { showConfirmDialog } from 'vant'
 import { getBookingStatusCounts } from '@/api/booking'
 import { useAuthStore } from '@/stores/auth'
 import { maskPhone } from '@/utils/auth'
 import type { BookingStatusCountVO } from '@/types/booking'
 
 /**
- * 我的（原型 06 + §4.6）
- * - 版式照原型：头部 → 余额条 → 我的预定四宫格 → 邀请/社群 → 常用功能
- * - 无数据（余额/积分/券/成长值）一律显示「—」或灰条，不编数字
- * - phase 1 未实现项统一 PlaceholderEntry（灰显 + 「暂未开放」）
+ * 我的（Night Signal）：浅色身份卡 + 预约四宫格真实计数 + 个人信息/AI 入口 + 退出登录
+ * 删除余额/积分/优惠券/邀请/存取酒/售货机/客服/分享/资质等占位模块
  */
 const router = useRouter()
 const auth = useAuthStore()
@@ -25,22 +22,12 @@ const orderTabs: {
   key: string
   label: string
   icon: string
-  tone: string
   countKey: CountKey
 }[] = [
-  { key: 'CONFIRMED', label: '待使用', icon: 'clock-o', tone: 'green', countKey: 'confirmed' },
-  { key: 'IN_USE', label: '使用中', icon: 'play-circle-o', tone: 'blue', countKey: 'inUse' },
-  { key: 'COMPLETED', label: '已完成', icon: 'passed', tone: 'mint', countKey: 'completed' },
-  { key: 'CANCELLED', label: '已取消', icon: 'close', tone: 'grey', countKey: 'cancelled' },
-]
-
-const functions: { label: string; icon: string; tone: string }[] = [
-  { label: '存取酒', icon: 'bag-o', tone: 'gold' },
-  { label: '自助售货机', icon: 'shop-o', tone: 'orange' },
-  { label: '智能售货柜', icon: 'apps-o', tone: 'green' },
-  { label: '联系客服', icon: 'service-o', tone: 'blue' },
-  { label: '分享好友', icon: 'share-o', tone: 'mint' },
-  { label: '平台资质', icon: 'certificate', tone: 'grey' },
+  { key: 'CONFIRMED', label: '待使用', icon: 'clock-o', countKey: 'confirmed' },
+  { key: 'IN_USE', label: '使用中', icon: 'play-circle-o', countKey: 'inUse' },
+  { key: 'COMPLETED', label: '已完成', icon: 'passed', countKey: 'completed' },
+  { key: 'CANCELLED', label: '已取消', icon: 'close', countKey: 'cancelled' },
 ]
 
 const counts = ref<BookingStatusCountVO | null>(null)
@@ -57,6 +44,10 @@ function countText(key: CountKey): string {
   return value > 99 ? '99+' : String(value)
 }
 
+function isZeroCount(key: CountKey): boolean {
+  return countText(key) === '0'
+}
+
 async function loadCounts(): Promise<void> {
   if (!auth.isLoggedIn) {
     counts.value = null
@@ -66,7 +57,6 @@ async function loadCounts(): Promise<void> {
     counts.value = await getBookingStatusCounts()
     loadedOnce = true
   } catch {
-    // 失败 / 401 保持「—」，不阻塞页面；接口已按 silent 请求
     counts.value = null
   }
 }
@@ -75,16 +65,11 @@ onMounted(() => {
   void loadCounts()
 })
 
-// keep-alive 场景下每次回到「我的」重新拉取；首次激活由 onMounted 负责
 onActivated(() => {
   if (loadedOnce) {
     void loadCounts()
   }
 })
-
-function later(): void {
-  showToast('暂未开放')
-}
 
 function goOrders(status?: string): void {
   void router.push({ path: '/orders', query: status ? { status } : {} })
@@ -92,6 +77,10 @@ function goOrders(status?: string): void {
 
 function goProfile(): void {
   void router.push('/mine/profile')
+}
+
+function goAi(): void {
+  void router.push('/ai-assistant')
 }
 
 function goLogin(): void {
@@ -110,526 +99,392 @@ async function signOut(): Promise<void> {
 </script>
 
 <template>
-  <div class="ktv-page mine">
-    <header class="profile">
-      <div class="profile__avatar">
-        {{ auth.isLoggedIn ? auth.nickname.slice(0, 1) : '访' }}
-      </div>
-
-      <div class="profile__info">
-        <div class="profile__row">
-          <span class="profile__name">{{ auth.isLoggedIn ? auth.nickname : '未登录' }}</span>
-          <span class="profile__level">成长值暂未开放</span>
-        </div>
-        <p class="profile__phone">
-          {{ auth.isLoggedIn ? phoneMasked : '登录后可查看预约与订单' }}
-        </p>
-      </div>
-
-      <div class="profile__actions">
-        <PlaceholderEntry
-          label="客服"
-          icon="service-o"
-          shape="icon"
-        />
-        <button
-          type="button"
-          class="profile__setting"
-          @click="auth.isLoggedIn ? goProfile() : goLogin()"
-        >
-          <van-icon name="setting-o" />
-          <span>设置</span>
-        </button>
-      </div>
+  <div class="ktv-page mine-page">
+    <header class="mine-top">
+      <h1>我的</h1>
+      <p>账号信息与我的预约</p>
     </header>
 
-    <section
-      v-if="!auth.isLoggedIn"
-      class="login-tip"
-    >
-      <span>登录后查看预约与订单</span>
-      <button
-        type="button"
-        class="login-tip__btn"
-        @click="goLogin"
-      >
-        去登录
-      </button>
-    </section>
+    <main class="mine-body">
+      <section class="k-card mine-id">
+        <div
+          v-if="!auth.isLoggedIn"
+          class="mine-id__row"
+        >
+          <div class="mine-ava mine-ava--guest">访</div>
+          <div class="mine-id__info">
+            <div class="mine-name">未登录</div>
+            <div class="mine-phone">登录后查看预约与订单</div>
+          </div>
+          <button
+            type="button"
+            class="k-btn k-btn--primary k-btn--sm"
+            @click="goLogin"
+          >
+            去登录
+          </button>
+        </div>
+        <div
+          v-else
+          class="mine-id__row"
+        >
+          <div class="mine-ava">{{ auth.nickname.slice(0, 1) }}</div>
+          <div class="mine-id__info">
+            <div class="mine-name-row">
+              <span class="mine-name">{{ auth.nickname }}</span>
+              <span class="mine-mark" aria-hidden="true"><i /><i /><i /></span>
+            </div>
+            <div class="mine-phone">
+              <span class="mine-phone__label">手机号</span>{{ phoneMasked }}
+            </div>
+          </div>
+          <button
+            type="button"
+            class="mine-edit"
+            aria-label="个人信息"
+            @click="goProfile"
+          >
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9" /><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" /></svg>
+          </button>
+        </div>
+      </section>
 
-    <!-- 余额条：无数据不编数字 -->
-    <section class="balance">
-      <div class="balance__main">
-        <span class="balance__label">账户余额</span>
-        <span class="balance__value">—</span>
-      </div>
-      <PlaceholderEntry
-        label="立即充值"
-        shape="row"
-        class="balance__cta"
-      />
-    </section>
+      <section class="k-card mine-orders">
+        <div class="mine-orders__head">
+          <h2>我的预约</h2>
+          <button
+            type="button"
+            @click="goOrders()"
+          >
+            全部 <van-icon name="arrow" />
+          </button>
+        </div>
+        <div class="orders-grid">
+          <button
+            v-for="tab in orderTabs"
+            :key="tab.key"
+            type="button"
+            @click="goOrders(tab.key)"
+          >
+            <span class="tile"><van-icon :name="tab.icon" /></span>
+            <span class="cnt" :class="{ 'is-zero': isZeroCount(tab.countKey) }">{{ countText(tab.countKey) }}</span>
+            <span class="lab">{{ tab.label }}</span>
+          </button>
+        </div>
+      </section>
 
-    <section class="stats">
-      <div
-        v-for="item in ['积分', '优惠券', '团购券', '作品']"
-        :key="item"
-        class="stats__item"
-      >
-        <span class="stats__value">—</span>
-        <span class="stats__label">{{ item }}</span>
-      </div>
-    </section>
-
-    <section class="card">
-      <div class="card__head">
-        <h2 class="card__title">
-          我的预定
-        </h2>
+      <section class="k-card mine-menu">
         <button
           type="button"
-          class="card__more"
-          @click="goOrders()"
+          class="menu-row"
+          @click="auth.isLoggedIn ? goProfile() : goLogin()"
         >
-          全部 <van-icon name="arrow" />
+          <span class="menu-row__ico"><van-icon name="user-o" /></span>
+          个人信息
+          <van-icon name="arrow" class="chev" />
         </button>
-      </div>
-      <div class="orders-grid">
         <button
-          v-for="tab in orderTabs"
-          :key="tab.key"
           type="button"
-          class="orders-grid__item"
-          @click="goOrders(tab.key)"
+          class="menu-row"
+          @click="auth.isLoggedIn ? goAi() : goLogin()"
         >
-          <span class="orders-grid__icon" :class="`orders-grid__icon--${tab.tone}`" >
-            <van-icon :name="tab.icon" />
-          </span>
-          <span class="orders-grid__label">{{ tab.label }}</span>
-          <span class="orders-grid__count">{{ countText(tab.countKey) }}</span>
+          <span class="menu-row__ico"><van-icon name="chat-o" /></span>
+          AI 智能助手
+          <span class="tag tag--ok">AI</span>
+          <van-icon name="arrow" class="chev" />
         </button>
-      </div>
-    </section>
+      </section>
 
-    <section class="promos">
       <button
+        v-if="auth.isLoggedIn"
         type="button"
-        class="promo"
-        @click="later"
-      >
-        <span class="promo__figure promo__figure--green"><van-icon name="gift-o" /></span>
-        <span class="promo__title">邀请有礼</span>
-        <span class="promo__sub">邀请福利一起领</span>
-      </button>
-      <button
-        type="button"
-        class="promo"
-        @click="later"
-      >
-        <span class="promo__figure promo__figure--orange"><van-icon name="friends-o" /></span>
-        <span class="promo__title">社群福利</span>
-        <span class="promo__sub">优惠领不停</span>
-      </button>
-    </section>
-
-    <section class="card">
-      <h2 class="card__title">
-        常用功能
-      </h2>
-      <div class="functions">
-        <button
-          v-for="item in functions"
-          :key="item.label"
-          type="button"
-          class="functions__item"
-          @click="later"
-        >
-          <span class="functions__icon" :class="`functions__icon--${item.tone}`" >
-            <van-icon :name="item.icon" />
-          </span>
-          <span class="functions__label">{{ item.label }}</span>
-        </button>
-      </div>
-    </section>
-
-    <div
-      v-if="auth.isLoggedIn"
-      class="sign-out"
-    >
-      <button
-        type="button"
+        class="k-btn k-btn--ghost k-btn--block mine-logout"
         @click="signOut"
       >
         退出登录
       </button>
-    </div>
+    </main>
   </div>
 </template>
 
 <style scoped>
-.mine {
-  padding: 0 16px 24px;
-  background: var(--page-bg);
+.mine-page {
+  padding-bottom: 16px;
 }
 
-.profile {
+.mine-top {
+  padding: calc(18px + env(safe-area-inset-top)) 16px 2px;
+  box-sizing: border-box;
+}
+
+.mine-top h1 {
+  margin: 0;
+  font-size: 26px;
+  font-weight: 800;
+  letter-spacing: 0.3px;
+  color: var(--t1);
+}
+
+.mine-top p {
+  margin: 4px 0 0;
+  font-size: 13px;
+  color: var(--t3);
+}
+
+.mine-body {
+  padding: 14px 16px 20px;
   display: flex;
-  align-items: flex-start;
+  flex-direction: column;
   gap: 12px;
-  margin: 0 -16px;
-  padding: calc(20px + env(safe-area-inset-top)) 16px 44px;
-  background: linear-gradient(150deg, var(--brand-green) 0%, var(--brand-green) 60%, var(--brand-green) 100%);
 }
 
-.profile__avatar {
+.mine-id {
+  padding: 16px;
+}
+
+.mine-id__row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.mine-ava {
   width: 56px;
   height: 56px;
   flex: 0 0 56px;
   border-radius: 50%;
-  background: linear-gradient(150deg, #2f7a2c 0%, var(--brand-green) 100%);
+  background: var(--ink);
   color: #fff;
   font-size: 22px;
-  font-weight: 600;
+  font-weight: 800;
   display: flex;
   align-items: center;
   justify-content: center;
 }
 
-.profile__info {
-  flex: 1 1 0;
+.mine-ava--guest {
+  background: var(--surface-2);
+  color: var(--t3);
+  border: 1px solid var(--line);
+}
+
+.mine-id__info {
+  flex: 1;
   min-width: 0;
 }
 
-.profile__row {
+.mine-name-row {
   display: flex;
   align-items: center;
   gap: 8px;
 }
 
-.profile__name {
-  font-size: 18px;
-  font-weight: 600;
-  color: #ffffff;
-}
-
-.profile__level {
-  padding: 2px 8px;
-  border-radius: 6px;
-  background: rgba(255, 255, 255, 0.24);
-  color: #ffffff;
-  font-size: 10px;
-}
-
-.profile__phone {
-  margin: 4px 0 0;
-  font-size: 12px;
-  color: rgba(255, 255, 255, 0.85);
-}
-
-.profile__actions {
-  display: flex;
-  gap: 6px;
-}
-
-.profile__setting {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 4px;
-  width: 48px;
-  padding: 6px 0;
-  border: none;
-  background: transparent;
-  color: #ffffff;
-  font-size: 11px;
-}
-
-.profile__setting :deep(.van-icon) {
+.mine-name {
   font-size: 20px;
+  font-weight: 800;
+  color: var(--t1);
+  line-height: 1.3;
+  word-break: break-all;
 }
 
-.login-tip {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin-top: 12px;
-  padding: 12px 16px;
-  border-radius: 12px;
-  background: #fff;
-  font-size: 13px;
-  color: #6b7280;
-}
-
-.login-tip__btn {
-  padding: 6px 16px;
-  border: none;
-  border-radius: 999px;
-  background: var(--brand-green-deep);
-  color: #fff;
-  font-size: 13px;
-}
-
-.balance {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin-top: -28px;
-  padding: 14px 16px;
-  background: #fff;
-  border-radius: 16px;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
-}
-
-.balance__main {
-  flex: 1 1 0;
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-}
-
-.balance__label {
-  font-size: 14px;
-  color: var(--text-main);
-}
-
-.balance__value {
-  font-size: 20px;
-  font-weight: 700;
-  color: var(--text-main);
-}
-
-.balance__cta {
+.mine-mark {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 14px;
   flex: 0 0 auto;
-  width: auto;
-  padding: 8px 16px;
-  border-radius: 999px;
+}
+
+.mine-mark i {
+  width: 3px;
+  border-radius: 2px;
+  background: var(--primary);
+  display: block;
+}
+
+.mine-mark i:nth-child(1) { height: 7px; }
+.mine-mark i:nth-child(2) { height: 13px; }
+.mine-mark i:nth-child(3) { height: 9px; background: var(--accent); }
+
+.mine-phone {
+  margin-top: 4px;
   font-size: 13px;
+  color: var(--t3);
+  font-family: var(--num);
+  letter-spacing: 0.2px;
 }
 
-.balance__cta :deep(.ph__text) {
-  align-items: center;
+.mine-phone__label {
+  font-family: var(--font);
+  font-size: 12px;
+  color: var(--t3);
+  margin-right: 4px;
 }
 
-.stats {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  margin-top: 10px;
-  padding: 14px 0;
-  background: #fff;
-  border-radius: 16px;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
-}
-
-.stats__item {
+.mine-edit {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+  color: var(--t2);
   display: flex;
-  flex-direction: column;
   align-items: center;
-  gap: 4px;
+  justify-content: center;
+  flex: 0 0 44px;
+  padding: 0;
 }
 
-.stats__value {
-  font-size: 18px;
-  font-weight: 700;
-  color: var(--text-main);
+.mine-edit svg {
+  width: 18px;
+  height: 18px;
 }
 
-.stats__label {
-  font-size: 11px;
-  color: #8a8f99;
+.mine-edit:active {
+  background: var(--primary-soft);
+  border-color: var(--primary-soft);
+  color: var(--primary-deep);
 }
 
-.card {
-  margin-top: 12px;
-  padding: 16px;
-  background: #fff;
-  border-radius: 16px;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
+.mine-orders {
+  padding: 14px 16px 10px;
 }
 
-.card__head {
+.mine-orders__head {
   display: flex;
   align-items: center;
   justify-content: space-between;
 }
 
-.card__title {
+.mine-orders__head h2 {
   margin: 0;
   font-size: 16px;
-  font-weight: 600;
-  color: var(--text-main);
+  font-weight: 800;
+  color: var(--t1);
 }
 
-.card__more {
-  padding: 0;
-  border: none;
+.mine-orders__head button {
+  border: 0;
   background: transparent;
-  color: #8a8f99;
-  font-size: 12px;
+  font-size: 13px;
+  color: var(--t3);
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  min-height: 44px;
+  padding: 0 0 0 10px;
 }
 
 .orders-grid {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 8px;
-  margin-top: 14px;
-}
-
-.orders-grid__item {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 4px;
-  padding: 8px 0;
-  border: none;
+  margin-top: 2px;
+}
+
+.orders-grid button {
+  border: 0;
   background: transparent;
-}
-
-
-.orders-grid__icon {
-  width: 38px;
-  height: 38px;
-  border-radius: 50%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 19px;
-}
-
-.orders-grid__icon--green { background: var(--brand-green-soft); color: var(--brand-green); }
-.orders-grid__icon--blue { background: #e6f3ff; color: #2f8fe0; }
-.orders-grid__icon--mint { background: #e6f8f2; color: #23a889; }
-.orders-grid__icon--grey { background: #f2f3f5; color: #9aa1a9; }
-
-.promo {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 3px;
-  padding: 12px;
-  border: none;
-  border-radius: 14px;
-  background: #fff;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
-  text-align: left;
-  opacity: 0.72;
-}
-
-.promo__figure {
-  width: 40px;
-  height: 40px;
-  margin-bottom: 6px;
-  border-radius: 12px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 22px;
-}
-
-.promo__figure--green { background: var(--brand-green-soft); color: var(--brand-green); }
-.promo__figure--orange { background: var(--price-orange-soft); color: #ef8b2c; }
-
-.promo__title {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--text-main);
-}
-
-.promo__sub {
-  font-size: 10px;
-  color: #8a8f99;
-}
-
-.functions {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 10px 4px;
-  margin-top: 12px;
-}
-
-.functions__item {
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 5px;
-  border: none;
-  background: transparent;
-  opacity: 0.85;
+  padding: 8px 0 6px;
+  min-height: 92px;
+  border-radius: 14px;
 }
 
-.functions__icon {
-  width: 38px;
-  height: 38px;
-  border-radius: 50%;
+.orders-grid button:active {
+  background: var(--surface-2);
+}
+
+.orders-grid .tile {
+  width: 44px;
+  height: 44px;
+  border-radius: 15px;
+  background: var(--primary-soft);
+  color: var(--primary-deep);
   display: flex;
   align-items: center;
   justify-content: center;
+  font-size: 21px;
+}
+
+.orders-grid .cnt {
+  font-family: var(--num);
   font-size: 19px;
+  font-weight: 700;
+  color: var(--t1);
+  line-height: 1;
 }
 
-.functions__icon--gold { background: var(--price-orange-soft); color: #e0a11a; }
-.functions__icon--orange { background: var(--price-orange-soft); color: #ef8b2c; }
-.functions__icon--green { background: var(--brand-green-soft); color: var(--brand-green); }
-.functions__icon--blue { background: #e6f3ff; color: #2f8fe0; }
-.functions__icon--mint { background: #e6f8f2; color: #23a889; }
-.functions__icon--grey { background: #f2f3f5; color: #9aa1a9; }
-
-.functions__label {
-  font-size: 11px;
-  color: #6b7280;
+.orders-grid .cnt.is-zero {
+  color: var(--t3);
 }
 
-.orders-grid__icon {
-  font-size: 22px;
-  color: #4b5563;
-}
-
-.orders-grid__label {
+.orders-grid .lab {
   font-size: 12px;
-  color: #4b5563;
+  color: var(--t2);
+  font-weight: 500;
 }
 
-.orders-grid__count {
-  font-size: 11px;
-  color: #b0b5bd;
+.mine-menu {
+  padding: 0 16px;
 }
 
-.promos {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
+.menu-row {
+  display: flex;
+  align-items: center;
   gap: 10px;
-  margin-top: 12px;
-}
-
-.promos :deep(.ph--card) {
-  min-height: 84px;
-  align-items: flex-start;
-  padding: 14px;
+  width: 100%;
+  min-height: 58px;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--t1);
   text-align: left;
 }
 
-.promos :deep(.ph__text) {
-  align-items: flex-start;
+.menu-row + .menu-row {
+  border-top: 1px solid var(--line);
 }
 
-.functions {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 4px;
-  margin-top: 12px;
+.menu-row:active {
+  color: var(--primary-deep);
 }
 
-.sign-out {
-  margin-top: 20px;
-  text-align: center;
+.menu-row__ico {
+  width: 36px;
+  height: 36px;
+  border-radius: 12px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--t2);
+  font-size: 18px;
+  flex: 0 0 36px;
 }
 
-.sign-out button {
-  padding: 10px 24px;
-  border: 1px solid #eceff1;
-  border-radius: 999px;
-  background: #fff;
-  color: #6b7280;
-  font-size: 14px;
+.menu-row .chev {
+  margin-left: auto;
+  width: 16px;
+  font-size: 15px;
+  color: var(--t3);
+}
+
+.menu-row .tag + .chev {
+  margin-left: 4px;
+}
+
+.mine-logout {
+  margin-top: 2px;
+  color: var(--danger);
+  border-color: #F0C2C7;
+  height: 48px;
+  font-size: 15px;
 }
 </style>

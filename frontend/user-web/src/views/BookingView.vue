@@ -108,8 +108,6 @@ let autoJumpToastShown = false
 /** 空态文案：4 天全满 vs 用户手动切到空日期 */
 const emptyHint = ref('')
 
-const showFeeDetail = ref(false)
-const rechargeTiers = ['200', '300', '500']
 
 /** 套餐折合的小时单价（由真实套餐价与时长换算，不是编的） */
 const hourlyRate = computed(() => {
@@ -146,6 +144,29 @@ const statusText = computed(() => {
   }
   return `${base} ${dayjs(current.endsAt).tz(TZ).format('HH:mm')} 结束`
 })
+
+
+const selectedEndIso = computed(() => {
+  if (!startAt.value || duration.value <= 0) {
+    return ''
+  }
+  return startAt.value.add(duration.value, 'minute').format('YYYY-MM-DDTHH:mm:ss+08:00')
+})
+
+const capacityLabel = computed(() => {
+  const r = room.value
+  if (!r) return ''
+  const min = r.minCapacity
+  const max = r.maxCapacity ?? r.capacity
+  if (min && max) return `${min}-${max}人`
+  return max ? `${max}人` : ''
+})
+
+function pkgHourlyRate(pkg: PackageVO): string {
+  if (pkg.durationMinutes <= 0) return '—'
+  const rate = pkg.priceAmount / 100 / (pkg.durationMinutes / 60)
+  return Number.isInteger(rate) ? String(rate) : rate.toFixed(1)
+}
 
 function packageLabel(minutes: number): string {
   if (minutes % 60 === 0) {
@@ -499,82 +520,79 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="ktv-page booking">
-    <van-nav-bar
-      title="预定"
-      left-arrow
-      @click-left="goBack"
-    />
+  <div class="ktv-page booking-page">
+    <header class="k-topbar">
+      <button
+        type="button"
+        class="k-iconbtn"
+        aria-label="返回"
+        @click="goBack"
+      >
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 5 8 12l6.5 7" /></svg>
+      </button>
+      <span class="k-topbar__title">预订</span>
+      <span class="k-spacer" />
+    </header>
 
     <PageState
       :loading="loading && store === null"
       :error="errorMessage"
       @retry="loadBase"
     >
-      <section class="head">
-        <h1 class="head__store">
-          {{ store?.name || '—' }}
-        </h1>
-        <p class="head__room">
-          {{ room?.name || '—' }}
-          <span class="head__type">【{{ room?.roomTypeName || '包厢' }}】</span>
-          <span
-            v-if="statusText"
-            class="head__status"
-            :class="{ 'head__status--free': realtime?.currentStatus.status === 'FREE' }"
-          >
-            {{ statusText }}
-          </span>
-        </p>
+      <section class="booking-head">
+        <div class="booking-head__store">{{ store?.name || '—' }}</div>
+        <div class="booking-head__room">
+          <b>{{ room?.name || '—' }}</b>
+          <span>{{ room?.roomTypeName || '包厢' }}</span>
+          <span v-if="capacityLabel" class="tag tag--onink">{{ capacityLabel }}</span>
+        </div>
+        <div class="booking-head__meta">
+          <span v-if="statusText" class="tag tag--onink tag--dot">{{ statusText }}</span>
+        </div>
+        <div class="booking-head__eq" aria-hidden="true"><i /><i /><i /><i /><i /></div>
       </section>
 
-      <section class="block ktv-card">
-        <h2 class="block__title">
-          预定日期
-        </h2>
-        <div class="date-row">
+      <section class="k-card bk-block">
+        <h2>日期</h2>
+        <div class="date-chips">
           <button
             v-for="item in dates"
             :key="item.key"
             type="button"
-            class="date-item"
-            :class="{ 'date-item--active': activeDate === item.key }"
+            class="date-chip"
+            :class="{ 'is-active': activeDate === item.key }"
             @click="changeDate(item.key)"
           >
-            <span>{{ item.display }}</span>
-            <span class="date-item__label">{{ item.label }}</span>
+            <em>{{ item.label }}</em>
+            <b>{{ item.display }}</b>
           </button>
         </div>
       </section>
 
-      <section class="block ktv-card">
-        <h2 class="block__title">
-          套餐选择
-        </h2>
-        <div class="package-row">
+      <section class="k-card bk-block">
+        <h2>套餐</h2>
+        <div v-if="packages.length" class="pkg-row">
           <button
             v-for="item in packages"
             :key="item.id"
             type="button"
-            class="package-item"
-            :class="{ 'package-item--active': activePackageId === item.id }"
+            class="pkg-card"
+            :class="{ 'is-active': activePackageId === item.id }"
             @click="changePackage(item.id)"
           >
-            {{ packageLabel(item.durationMinutes) }}
+            <b>{{ item.name || packageLabel(item.durationMinutes) }}</b>
+            <em>{{ formatDuration(item.durationMinutes) }}</em>
+            <strong>{{ formatAmount(item.priceAmount) }}</strong>
+            <i>折合 ¥{{ pkgHourlyRate(item) }}/小时</i>
           </button>
         </div>
-        <p
-          v-if="packages.length === 0"
-          class="block__empty"
-        >
+        <p v-else class="bk-empty-text">
           该门店暂无可选套餐
         </p>
       </section>
 
-      <section class="block ktv-card">
-        <h2 class="block__title">
-          时间选择
-        </h2>
+      <section class="k-card bk-block">
+        <h2>时间 <small>点开始时间可改选</small></h2>
 
         <PageState
           :loading="realtimeLoading"
@@ -585,122 +603,99 @@ onMounted(() => {
             <div class="time-row">
               <button
                 type="button"
-                class="time-box time-box--active"
+                class="time-box time-box--start"
+                :class="{ 'is-disabled': exhausted }"
                 :disabled="exhausted"
                 @click="openTimePicker"
               >
-                {{ startLabel }}
-                <van-icon
-                  v-if="!exhausted"
-                  name="edit"
-                  class="time-box__edit"
-                />
+                <em>开始</em>
+                <b>{{ startLabel }}</b>
+                <svg v-if="!exhausted" class="time-box__edit" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9" /><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" /></svg>
               </button>
-              <span class="time-row__sep">到</span>
+              <span class="time-sep">至</span>
               <div class="time-box">
-                {{ endLabel }}
+                <em>结束</em>
+                <b>{{ endLabel }}</b>
               </div>
             </div>
 
-            <p
-              v-if="exhausted"
-              class="block__hint block__hint--warn"
-            >
-              {{ emptyHint }}
-            </p>
+            <div v-if="exhausted" class="bk-empty">
+              <span class="bk-empty__ico" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3.5" y="5" width="17" height="15.5" rx="2.5" /><path d="M8 3v4M16 3v4M3.5 10.5h17" /></svg>
+              </span>
+              <div>
+                <b>暂无可约时段</b>
+                <p>{{ emptyHint }}</p>
+              </div>
+            </div>
 
             <AvailabilityBar
               :display-start="realtime.displayStart"
               :display-end="realtime.displayEnd"
               :blocked="realtime.blockedIntervals"
+              :selected-start="exhausted ? '' : selectedStartAt"
+              :selected-end="exhausted ? '' : selectedEndIso"
             />
 
-            <p
-              v-if="activePackage && startAt"
-              class="billing-rate"
-            >
-              {{ startLabel }}-{{ endLabel }} <span>¥{{ hourlyRate }}/小时</span>
-            </p>
+            <div v-if="activePackage && startAt" class="rate-line">
+              <span>已选 {{ startLabel }}–{{ endLabel }}</span>
+              <b>¥{{ hourlyRate }}/小时</b>
+            </div>
           </template>
         </PageState>
       </section>
 
-      <section class="block ktv-card">
-        <h2 class="block__title">
-          费用明细
-        </h2>
+      <section class="k-card bk-block">
+        <h2>费用明细</h2>
         <div class="fee-row">
-          <span>{{ activePackage ? packageLabel(activePackage.durationMinutes) : '未选择套餐' }}</span>
+          <span>{{ activePackage ? activePackage.name : '未选择套餐' }}</span>
           <span>{{ formatAmount(totalAmount) }}</span>
         </div>
-        <div
-          v-if="activePackage"
-          class="fee-row fee-row--weak"
-        >
+        <div v-if="activePackage" class="fee-row fee-row--weak">
           <span>时长</span>
           <span>{{ formatDuration(activePackage.durationMinutes) }}</span>
         </div>
-      </section>
-
-      <section class="block ktv-card total-block">
-        <span class="total-block__label">订单总价</span>
-        <span class="total-block__amount">{{ formatAmount(totalAmount) }}</span>
-      </section>
-
-      <section class="block ktv-card recharge">
-        <div class="recharge__head">
-          <span class="recharge__title">充值享优惠，最高减 688 元</span>
-          <span class="recharge__more">去充值 <van-icon name="arrow" /></span>
-        </div>
-        <div class="recharge__cards">
-          <button
-            v-for="tier in rechargeTiers"
-            :key="tier"
-            type="button"
-            class="recharge__card"
-            @click="showToast('暂未开放')"
-          >
-            <span class="recharge__amount">¥{{ tier }}</span>
-            <span class="recharge__desc">充值立减</span>
-          </button>
+        <div class="fee-total">
+          <span>订单总价</span>
+          <b>{{ formatAmount(totalAmount) }}</b>
         </div>
       </section>
 
-      <div class="submit-bar">
-        <div class="submit-bar__total">
-          <span class="submit-bar__row">需付 <span class="submit-bar__amount">{{ formatAmount(totalAmount) }}</span></span>
-          <button
-            type="button"
-            class="submit-bar__detail"
-            @click="showFeeDetail = !showFeeDetail"
-          >
-            计费详情 <van-icon :name="showFeeDetail ? 'arrow-down' : 'arrow-up'" />
-          </button>
-        </div>
-        <van-button
-          class="ktv-btn-brand submit-bar__btn"
-          :disabled="!canSubmit"
-          :loading="submitting"
-          @click="onSubmit"
-        >
-          预定
-        </van-button>
-      </div>
+      <div class="booking-pad" />
     </PageState>
+
+    <footer class="booking-bar">
+      <div class="booking-bar__total">
+        <em>合计</em>
+        <b>{{ formatAmount(totalAmount) }}</b>
+      </div>
+      <button
+        type="button"
+        class="k-btn k-btn--primary booking-submit"
+        :disabled="!canSubmit"
+        @click="onSubmit"
+      >
+        <span v-if="submitting" class="spinner" />
+        {{ submitting ? '处理中…' : '确认预订' }}
+      </button>
+    </footer>
 
     <van-popup
       v-model:show="showTimePicker"
       position="bottom"
       round
+      class="picker-popup"
     >
-      <van-time-picker
-        v-model="pickerValue"
-        title="选择开始时间"
-        :columns-type="['hour', 'minute']"
-        :filter="pickerFilter"
-        @confirm="onTimeConfirm"
-        @cancel="showTimePicker = false"
-      />
+      <div class="time-picker-shell">
+        <van-time-picker
+          v-model="pickerValue"
+          title="选择开始时间（可分任意分钟）"
+          :columns-type="['hour', 'minute']"
+          :filter="pickerFilter"
+          @confirm="onTimeConfirm"
+          @cancel="showTimePicker = false"
+        />
+      </div>
     </van-popup>
 
     <PaymentSheet
@@ -718,280 +713,365 @@ onMounted(() => {
 </template>
 
 <style scoped>
-.booking {
-  padding-bottom: 96px;
+.booking-page {
+  padding-bottom: calc(86px + env(safe-area-inset-bottom));
 }
 
-.head {
-  padding: 14px 16px 10px;
-  background: #fff;
+.booking-head {
+  margin: 4px 16px 0;
+  padding: 16px;
+  background: var(--ink);
+  color: #fff;
+  border-radius: 22px;
+  position: relative;
+  overflow: hidden;
 }
 
-.head__store {
-  margin: 0;
-  font-size: 20px;
-  font-weight: 600;
-  color: var(--text-main);
+.booking-head__store {
+  font-size: 13px;
+  color: rgba(255, 255, 255, 0.76);
 }
 
-.head__room {
+.booking-head__room {
+  margin-top: 5px;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.booking-head__room b {
+  font-family: var(--num);
+  font-size: 26px;
+  font-weight: 700;
+  letter-spacing: 0.3px;
+}
+
+.booking-head__room > span {
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.booking-head__room .tag {
+  font-size: 12px;
+}
+
+.booking-head__meta {
+  margin-top: 8px;
   display: flex;
   align-items: center;
   gap: 8px;
-  margin: 6px 0 0;
-  font-size: 14px;
-  color: #4b5563;
+  min-height: 20px;
 }
 
-.head__type {
-  color: #4b5563;
+.booking-head__eq {
+  position: absolute;
+  right: 16px;
+  bottom: 12px;
+  display: flex;
+  align-items: flex-end;
+  gap: 4px;
+  height: 40px;
+  opacity: 0.9;
 }
 
-.head__status {
-  padding: 2px 8px;
-  border-radius: 6px;
-  background: var(--price-orange-soft);
-  color: var(--price-orange);
-  font-size: 11px;
+.booking-head__eq i {
+  width: 4px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.16);
 }
 
-.head__status--free {
-  background: var(--brand-green-soft);
-  color: #2f7a2c;
-}
+.booking-head__eq i:nth-child(1) { height: 16px; }
+.booking-head__eq i:nth-child(2) { height: 30px; background: var(--primary); }
+.booking-head__eq i:nth-child(3) { height: 22px; }
+.booking-head__eq i:nth-child(4) { height: 38px; background: var(--accent); }
+.booking-head__eq i:nth-child(5) { height: 14px; }
 
-.block {
-  margin: 16px;
+.bk-block {
+  margin: 12px 16px 0;
   padding: 16px;
-  background: #fff;
-  border-radius: 16px;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
 }
 
-.block__title {
+.bk-block h2 {
   margin: 0 0 12px;
-  font-size: 16px;
-  font-weight: 600;
-  color: var(--text-main);
-}
-
-.block__empty,
-.block__hint {
-  margin: 10px 0 0;
-  color: #8a8f99;
-  font-size: 12px;
-  line-height: 1.5;
-}
-
-.block__hint--warn {
-  color: var(--price-orange);
-}
-
-.date-row,
-.package-row {
+  font-size: 15px;
+  font-weight: 800;
+  color: var(--t1);
   display: flex;
+  align-items: baseline;
   gap: 6px;
-  overflow-x: auto;
 }
 
-.date-item {
-  flex: 0 0 auto;
-  min-width: 56px;
-  padding: 8px 6px;
-  border: 1px solid #eceff1;
-  border-radius: 10px;
-  background: var(--page-bg);
+.bk-block h2 small {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--t3);
+}
+
+.pkg-row {
   display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 2px;
-  font-size: 13px;
-  color: var(--text-main);
+  flex-wrap: wrap;
+  gap: 8px;
 }
 
-.date-item--active {
-  border-color: transparent;
-  background: var(--brand-green-soft);
-  color: #1f5314;
-  font-weight: 600;
+.pkg-card {
+  flex: 1 1 28%;
+  min-width: 100px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: #fff;
+  padding: 12px 10px 10px;
+  text-align: left;
+  position: relative;
+  font-family: inherit;
 }
 
-.date-item__label {
-  font-size: 11px;
-  opacity: 0.8;
-}
-
-.package-item {
-  flex: 0 0 auto;
-  min-height: 44px;
-  padding: 0 16px;
-  border: 1px solid #eceff1;
-  border-radius: 10px;
-  background: var(--page-bg);
-  color: var(--text-main);
+.pkg-card b {
+  display: block;
   font-size: 14px;
-  white-space: nowrap;
+  font-weight: 800;
+  color: var(--t1);
+  line-height: 1.25;
+  padding-right: 12px;
+  word-break: break-word;
 }
 
-.package-item--active {
-  border-color: transparent;
-  background: var(--brand-green-soft);
-  color: #1f5314;
-  font-weight: 600;
+.pkg-card em {
+  display: block;
+  font-style: normal;
+  font-size: 12px;
+  color: var(--t3);
+  margin-top: 2px;
+}
+
+.pkg-card strong {
+  display: block;
+  font-family: var(--num);
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--accent-ink);
+  margin-top: 8px;
+  line-height: 1.15;
+}
+
+.pkg-card i {
+  display: block;
+  font-style: normal;
+  font-size: 12px;
+  color: var(--t3);
+  margin-top: 2px;
+}
+
+.pkg-card.is-active {
+  border-color: var(--ink);
+  box-shadow: inset 0 0 0 1px var(--ink);
+  background: var(--surface-2);
+}
+
+.pkg-card.is-active::after {
+  content: '';
+  position: absolute;
+  top: 9px;
+  right: 9px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--ink);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23fff' stroke-width='3.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m5 12.5 4.5 4.5L19 7.5'/%3E%3C/svg%3E");
+  background-size: 11px 11px;
+  background-position: center;
+  background-repeat: no-repeat;
+}
+
+.bk-empty-text {
+  margin: 0;
+  font-size: 13px;
+  color: var(--t3);
 }
 
 .time-row {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
 }
 
 .time-box {
   flex: 1 1 0;
-  min-height: 48px;
+  min-width: 0;
+  height: 66px;
+  border-radius: 16px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 6px;
-  border-radius: 10px;
-  background: var(--page-bg);
-  color: var(--text-main);
-  font-size: 18px;
-  font-weight: 600;
-  border: 1px solid transparent;
+  font-family: var(--num);
+  padding: 0;
+  box-sizing: border-box;
+  position: relative;
 }
 
-.time-box--active {
+.time-box em {
+  font-style: normal;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--t3);
+  font-family: var(--font);
+  letter-spacing: 0.6px;
+}
+
+.time-box b {
+  font-size: 24px;
+  font-weight: 700;
+  color: var(--t1);
+  line-height: 1.2;
+  letter-spacing: 0.3px;
+}
+
+.time-box--start {
   background: #fff;
-  border-color: var(--brand-green-deep);
-  color: var(--brand-green-deep);
+  border-color: var(--primary);
   cursor: pointer;
 }
 
-.time-box--active:disabled {
-  border-color: #e5e7eb;
-  color: #b0b5bd;
-  background: var(--page-bg);
+.time-box--start b {
+  color: var(--primary);
+}
+
+.time-box--start.is-disabled {
+  border-color: var(--line);
+  background: var(--surface-2);
+  cursor: not-allowed;
+}
+
+.time-box--start.is-disabled b {
+  color: var(--t4);
 }
 
 .time-box__edit {
-  font-size: 14px;
+  position: absolute;
+  right: 10px;
+  top: 10px;
+  width: 14px;
+  height: 14px;
+  color: var(--primary);
 }
 
-.time-row__sep {
-  color: #8a8f99;
+.time-sep {
   font-size: 12px;
+  color: var(--t3);
+  font-weight: 600;
+  flex: 0 0 auto;
+}
+
+.bk-empty {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 10px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--amber-soft);
+  border: 1px solid #F0DCB4;
+}
+
+.bk-empty__ico {
+  width: 38px;
+  height: 38px;
+  flex: 0 0 38px;
+  border-radius: 12px;
+  background: #fff;
+  color: var(--amber);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.bk-empty__ico svg {
+  width: 19px;
+  height: 19px;
+}
+
+.bk-empty b {
+  display: block;
+  font-size: 14px;
+  font-weight: 800;
+  color: var(--amber);
+}
+
+.bk-empty p {
+  margin: 2px 0 0;
+  font-size: 12px;
+  color: var(--amber);
+  line-height: 1.5;
+}
+
+.rate-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 10px;
+  font-size: 13px;
+  color: var(--t3);
+}
+
+.rate-line b {
+  font-family: var(--num);
+  color: var(--accent-ink);
+  font-weight: 700;
 }
 
 .fee-row {
   display: flex;
   justify-content: space-between;
+  align-items: baseline;
   font-size: 14px;
-  color: var(--text-main);
+  color: var(--t1);
+  padding: 4px 0;
 }
 
-.fee-row + .fee-row {
-  margin-top: 6px;
+.fee-row span:last-child {
+  font-family: var(--num);
+  font-weight: 600;
 }
 
 .fee-row--weak {
-  color: #8a8f99;
-  font-size: 12px;
+  color: var(--t3);
+  font-size: 14px;
 }
 
-.billing-rate {
-  margin: 8px 0 0;
-  font-size: 12px;
-  color: #8a8f99;
+.fee-row--weak span:last-child {
+  font-weight: 500;
 }
 
-.billing-rate span {
-  color: var(--price-orange);
-  font-weight: 600;
-}
-
-.total-block {
+.fee-total {
   display: flex;
-  align-items: center;
   justify-content: space-between;
+  align-items: baseline;
+  margin-top: 8px;
+  padding-top: 12px;
+  border-top: 1px dashed var(--line-2);
 }
 
-.total-block__label {
-  font-size: 15px;
+.fee-total span {
+  font-size: 14px;
+  color: var(--t2);
   font-weight: 600;
-  color: var(--text-main);
 }
 
-.total-block__amount {
+.fee-total b {
+  font-family: var(--num);
   font-size: 22px;
   font-weight: 700;
-  color: var(--price-orange);
+  color: var(--accent-ink);
 }
 
-.recharge__head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
+.booking-pad {
+  height: 18px;
 }
 
-.recharge__title {
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--text-main);
-}
-
-.recharge__more {
-  font-size: 11px;
-  color: var(--price-orange);
-}
-
-.recharge__cards {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 8px;
-  margin-top: 12px;
-}
-
-.recharge__card {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 2px;
-  padding: 10px 0;
-  border: 1px solid #f0f2f0;
-  border-radius: 10px;
-  background: #fafbfa;
-  opacity: 0.6;
-}
-
-.recharge__amount {
-  font-size: 16px;
-  font-weight: 700;
-  color: #e0a11a;
-}
-
-.recharge__desc {
-  font-size: 10px;
-  color: #8a8f99;
-}
-
-.submit-bar__row {
-  display: block;
-}
-
-.submit-bar__detail {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  margin-top: 2px;
-  padding: 0;
-  border: none;
-  background: transparent;
-  color: #8a8f99;
-  font-size: 11px;
-}
-
-.submit-bar {
+.booking-bar {
   position: fixed;
   left: 0;
   right: 0;
@@ -999,25 +1079,56 @@ onMounted(() => {
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 10px 16px calc(10px + env(safe-area-inset-bottom));
+  padding: 10px 16px calc(12px + env(safe-area-inset-bottom));
   background: #fff;
-  box-shadow: 0 -2px 8px rgba(0, 0, 0, 0.04);
+  border-top: 1px solid var(--line);
+  z-index: 20;
+  box-sizing: border-box;
 }
 
-.submit-bar__total {
-  flex: 1 1 0;
-  font-size: 13px;
+.booking-bar__total {
+  flex: 1;
+  min-width: 0;
 }
 
-.submit-bar__amount {
-  color: var(--price-orange);
-  font-size: 20px;
+.booking-bar__total em {
+  display: block;
+  font-style: normal;
+  font-size: 12px;
+  color: var(--t3);
+}
+
+.booking-bar__total b {
+  font-family: var(--num);
+  font-size: 24px;
+  font-weight: 700;
+  color: var(--accent-ink);
+  line-height: 1.15;
+}
+
+.booking-submit {
+  height: 50px;
+  padding: 0 26px;
+  border-radius: 16px;
+  font-size: 16px;
+  flex: 0 0 auto;
+}
+
+.time-picker-shell {
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+.time-picker-shell :deep(.van-picker__confirm) {
+  color: var(--primary);
   font-weight: 700;
 }
 
-.submit-bar__btn {
-  width: 120px;
-  min-height: 44px;
-  border-radius: 22px;
+.time-picker-shell :deep(.van-picker__cancel) {
+  color: var(--t3);
+}
+
+.time-picker-shell :deep(.van-picker__title) {
+  font-weight: 800;
+  color: var(--t1);
 }
 </style>

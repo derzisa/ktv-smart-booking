@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, onBeforeUnmount, ref } from 'vue'
 import dayjs from 'dayjs'
 import utc from 'dayjs/plugin/utc'
 import timezone from 'dayjs/plugin/timezone'
@@ -9,21 +9,26 @@ dayjs.extend(utc)
 dayjs.extend(timezone)
 
 /**
- * 时间轴（原型 03 / 04）
- * - 连续轨道：灰底 = 可预定时段，绿色片段 = blockedIntervals（CLOSED/OCCUPIED 同色）
- * - 片段 1:1 对应 blockedIntervals，不取整、不合并
- * - 两种模式都从 displayStart 起每小时一个刻度，含 displayStart+24h 终点共 25 个；午夜标「次日」
- * - 刻度按序号长短交替；绿色段在底层，覆盖到的刻度变白
+ * 时间轴（Night Signal 换肤）
+ * - 25 个整点刻度、跨零点标「次日」、最后一根仍显示小时数字
+ * - blockedIntervals 1:1 映射（不取整、不合并），两项图例
+ * - 点击阻塞段按 reason 提示：OCCUPIED=该时段已被预订，CLOSED=非营业时段，暂不可预订
+ * - 可选 selectedStart/selectedEnd 绘制按分钟定位的选中框（不传不显示，向后兼容）
  */
 const props = withDefaults(
   defineProps<{
     displayStart: string
     displayEnd: string
     blocked: BlockedIntervalVO[]
-    /** 卡片内迷你版：压缩字号与间距，刻度规则与完整模式一致 */
     compact?: boolean
+    selectedStart?: string
+    selectedEnd?: string
   }>(),
-  { compact: false },
+  {
+    compact: false,
+    selectedStart: '',
+    selectedEnd: '',
+  },
 )
 
 const TZ = 'Asia/Shanghai'
@@ -31,7 +36,9 @@ const WINDOW_HOURS = 24
 
 const start = computed(() => dayjs(props.displayStart).tz(TZ))
 const end = computed(() =>
-  props.displayEnd ? dayjs(props.displayEnd).tz(TZ) : start.value.add(WINDOW_HOURS, 'hour'),
+  props.displayEnd
+    ? dayjs(props.displayEnd).tz(TZ)
+    : start.value.add(WINDOW_HOURS, 'hour'),
 )
 const totalMs = computed(() => Math.max(end.value.diff(start.value), 1))
 
@@ -40,44 +47,47 @@ function toPercent(value: dayjs.Dayjs): number {
   return Math.min(Math.max(ratio, 0), 100)
 }
 
-interface Block {
-  index: number
-  from: dayjs.Dayjs
-  to: dayjs.Dayjs
-}
-
-/** 真实分钟级阻塞区间，绿色段与刻度着色共用同一份数据 */
-const blocks = computed<Block[]>(() =>
-  props.blocked
-    .map((item, index) => ({
-      index,
-      from: dayjs(item.startTime).tz(TZ),
-      to: dayjs(item.endTime).tz(TZ),
-    }))
-    .filter((item) => item.from.isValid() && item.to.isValid() && item.to.isAfter(item.from))
-    .sort((a, b) => a.from.valueOf() - b.from.valueOf()),
-)
-
 interface Segment {
   key: string
   left: number
   width: number
   squareLeft: boolean
   squareRight: boolean
+  reason: BlockedIntervalVO['reason']
+  fromMs: number
+  toMs: number
 }
 
+const validBlocks = computed(() =>
+  props.blocked
+    .map((item, index) => ({
+      index,
+      reason: item.reason,
+      from: dayjs(item.startTime).tz(TZ),
+      to: dayjs(item.endTime).tz(TZ),
+    }))
+    .filter(
+      (item) =>
+        item.from.isValid() && item.to.isValid() && item.to.isAfter(item.from),
+    )
+    .sort((a, b) => a.from.valueOf() - b.from.valueOf()),
+)
+
 const segments = computed<Segment[]>(() =>
-  blocks.value.map((item, position) => {
+  validBlocks.value.map((item, position) => {
     const left = toPercent(item.from)
     const right = toPercent(item.to)
-    const prev = blocks.value[position - 1]
-    const next = blocks.value[position + 1]
+    const prev = validBlocks.value[position - 1]
+    const next = validBlocks.value[position + 1]
     return {
       key: `seg-${item.index}`,
       left,
       width: Math.max(right - left, 0.4),
       squareLeft: Boolean(prev && !item.from.isAfter(prev.to)),
       squareRight: Boolean(next && !next.from.isAfter(item.to)),
+      reason: item.reason,
+      fromMs: item.from.valueOf(),
+      toMs: item.to.valueOf(),
     }
   }),
 )
@@ -89,9 +99,11 @@ interface Tick {
   midnight: boolean
   first: boolean
   last: boolean
+  onDark: boolean
+  long: boolean
 }
 
-/** 25 个整点标签：跨日 0 点标「次日」，最后一根（次日同小时）仍显示数字 */
+/** 25 个整点标签与刻度合并：与 segments 1:1 区间判定着色 */
 const ticks = computed<Tick[]>(() =>
   Array.from({ length: WINDOW_HOURS + 1 }, (_, index) => {
     const at = start.value.add(index, 'hour')
@@ -101,70 +113,112 @@ const ticks = computed<Tick[]>(() =>
       key: `tick-${index}`,
       left: toPercent(at),
       midnight: nextDayZero,
-      text: last ? String(at.hour()) : nextDayZero ? '次日' : String(at.hour()),
+      text: last
+        ? String(at.hour())
+        : nextDayZero
+          ? '次日'
+          : String(at.hour()),
       first: index === 0,
       last,
+      onDark: validBlocks.value.some(
+        (b) => !at.isBefore(b.from) && at.isBefore(b.to),
+      ),
+      long: index % 2 === 0,
     }
   }),
 )
 
-interface Mark {
-  key: string
-  left: number
-  long: boolean
-  first: boolean
-  last: boolean
-  onGreen: boolean
+const selection = computed(() => {
+  if (!props.selectedStart || !props.selectedEnd) return null
+  const s = dayjs(props.selectedStart).tz(TZ)
+  const e = dayjs(props.selectedEnd).tz(TZ)
+  if (!s.isValid() || !e.isValid()) return null
+  const l = toPercent(s)
+  const r = toPercent(e)
+  if (r <= l) return null
+  const width = Math.max(r - l, 0.8)
+  return { left: Math.min(l, 100 - width), width }
+})
+
+const trackRef = ref<HTMLElement | null>(null)
+const tip = ref<{ leftPx: number; text: string } | null>(null)
+let tipTimer: ReturnType<typeof setTimeout> | null = null
+
+function clearTip(): void {
+  if (tipTimer !== null) {
+    clearTimeout(tipTimer)
+    tipTimer = null
+  }
 }
 
-/** 25 根整点刻度：按序号奇长偶短（13 长 12 短），落在绿色区间内则变白 */
-const marks = computed<Mark[]>(() =>
-  Array.from({ length: WINDOW_HOURS + 1 }, (_, index) => {
-    const at = start.value.add(index, 'hour')
-    const onGreen = blocks.value.some(
-      (item) => !at.isBefore(item.from) && at.isBefore(item.to),
-    )
-    return {
-      key: `mark-${index}`,
-      left: toPercent(at),
-      long: index % 2 === 0,
-      first: index === 0,
-      last: index === WINDOW_HOURS,
-      onGreen,
-    }
-  }),
-)
+function onSegmentClick(segment: Segment): void {
+  clearTip()
+  const ws = start.value.valueOf()
+  const we = end.value.valueOf()
+  const from = dayjs(Math.max(segment.fromMs, ws)).tz(TZ)
+  const to = dayjs(Math.min(segment.toMs, we)).tz(TZ)
+  const cross = to.format('YYYY-MM-DD') !== from.format('YYYY-MM-DD')
+  const reasonText =
+    segment.reason === 'CLOSED'
+      ? '非营业时段，暂不可预订'
+      : '该时段已被预订'
+  const text = `${from.format('HH:mm')}–${cross ? '次日 ' : ''}${to.format('HH:mm')} ${reasonText}`
+
+  const track = trackRef.value
+  const centerPx = track
+    ? ((segment.left + segment.width / 2) / 100) * track.clientWidth
+    : 150
+  const width = track?.clientWidth ?? 300
+  const leftPx = Math.max(88, Math.min(Math.max(width - 88, 88), centerPx))
+  tip.value = { leftPx, text }
+  tipTimer = setTimeout(() => {
+    tip.value = null
+    tipTimer = null
+  }, 2400)
+}
+
+onBeforeUnmount(clearTip)
 </script>
 
 <template>
   <div
     class="timeline"
-    :class="{ 'timeline--compact': compact }"
+    :class="{ 'timeline--compact': compact, 'timeline--sel': Boolean(selection) }"
   >
-    <div class="track">
-      <i
-        v-for="mark in marks"
-        :key="mark.key"
-        class="scale__mark"
-        :class="{
-          'scale__mark--long': mark.long,
-          'scale__mark--short': !mark.long,
-          'scale__mark--on-green': mark.onGreen,
-          'scale__mark--first': mark.first,
-          'scale__mark--last': mark.last,
-        }"
-        :style="{ left: `${mark.left}%` }"
-      />
-      <span
-        v-for="segment in segments"
-        :key="segment.key"
-        class="track__segment"
-        :class="{
-          'track__segment--square-left': segment.squareLeft,
-          'track__segment--square-right': segment.squareRight,
-        }"
-        :style="{ left: `${segment.left}%`, width: `${segment.width}%` }"
-      />
+    <div class="track-wrap">
+      <div class="tl-tip" v-if="tip" :style="{ left: `${tip.leftPx}px` }">
+        {{ tip.text }}
+      </div>
+      <div ref="trackRef" class="track">
+        <span
+          v-for="segment in segments"
+          :key="segment.key"
+          class="track__segment"
+          :class="{
+            'track__segment--square-left': segment.squareLeft,
+            'track__segment--square-right': segment.squareRight,
+          }"
+          :style="{ left: `${segment.left}%`, width: `${segment.width}%` }"
+          @click.stop="onSegmentClick(segment)"
+        />
+        <i
+          v-for="tick in ticks"
+          :key="`m-${tick.key}`"
+          class="track__mark"
+          :class="{
+            'track__mark--long': tick.long,
+            'track__mark--on-dark': tick.onDark,
+            'track__mark--first': tick.first,
+            'track__mark--last': tick.last,
+          }"
+          :style="{ left: `${tick.left}%` }"
+        />
+        <i
+          v-if="selection"
+          class="track__sel"
+          :style="{ left: `${selection.left}%`, width: `${selection.width}%` }"
+        />
+      </div>
     </div>
 
     <div class="scale">
@@ -197,18 +251,31 @@ const marks = computed<Mark[]>(() =>
 <style scoped>
 .timeline {
   margin-top: 12px;
+  position: relative;
+  font-family: var(--font);
+}
+
+.timeline--sel {
+  margin-top: 16px;
 }
 
 .timeline--compact {
-  margin-top: 8px;
+  margin-top: 10px;
+}
+
+.track-wrap {
+  position: relative;
 }
 
 .track {
   position: relative;
-  height: 10px;
-  border-radius: 5px;
-  background: #edeff2;
-  overflow: hidden;
+  height: 12px;
+  border-radius: 999px;
+  background: #E3E6F4;
+}
+
+.timeline--compact .track {
+  height: 9px;
 }
 
 .track__segment {
@@ -216,8 +283,13 @@ const marks = computed<Mark[]>(() =>
   z-index: 1;
   top: 0;
   bottom: 0;
-  background: var(--brand-green);
-  border-radius: 5px;
+  background: var(--ink);
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.timeline--compact .track__segment {
+  border-radius: 3px;
 }
 
 .track__segment--square-left {
@@ -230,122 +302,166 @@ const marks = computed<Mark[]>(() =>
   border-bottom-right-radius: 0;
 }
 
-.scale {
-  position: relative;
-  height: 16px;
-  margin-top: 2px;
-}
-
-.scale__mark {
+.track__mark {
   position: absolute;
   z-index: 2;
-  top: 3px;
-  width: 1px;
-  height: 3px;
-  background: #c9ced6;
-  transform: translateX(-50%);
+  top: 50%;
+  width: 1.5px;
+  height: 10px;
+  background: #BFC5DD;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  border-radius: 1px;
 }
 
-.scale__mark--long {
-  top: 2px;
-  width: 2px;
-  height: 6px;
-  background: #b8bfc9;
+.track__mark--long {
+  height: 18px;
 }
 
-.scale__mark--on-green {
+.timeline--compact .track__mark--long {
+  height: 14px;
+}
+
+.timeline--compact .track__mark {
+  height: 7px;
+}
+
+.track__mark--on-dark {
   background: #fff;
 }
 
-.scale__mark--first {
-  transform: translateX(0);
+.track__mark--first {
+  transform: translate(0, -50%);
 }
 
-.scale__mark--last {
-  transform: translateX(-100%);
+.track__mark--last {
+  transform: translate(-100%, -50%);
+}
+
+.track__sel {
+  position: absolute;
+  z-index: 4;
+  top: -6px;
+  bottom: -6px;
+  border: 1.5px solid var(--accent);
+  border-radius: 7px;
+  background: rgba(255, 91, 44, 0.1);
+  pointer-events: none;
+}
+
+.tl-tip {
+  position: absolute;
+  top: -8px;
+  transform: translate(-50%, -100%);
+  background: var(--ink);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 6px 10px;
+  border-radius: 8px;
+  white-space: nowrap;
+  z-index: 20;
+  box-shadow: 0 6px 16px rgba(11, 14, 36, 0.28);
+  pointer-events: none;
+  font-family: var(--num);
+}
+
+.scale {
+  position: relative;
+  height: 14px;
+  margin-top: 5px;
 }
 
 .scale__item {
   position: absolute;
-  top: 4px;
-  transform: translateX(-50%);
+  top: 0;
+  transform: translateX(-50%) scaleX(0.82);
+  transform-origin: center bottom;
 }
 
 .scale__item--first {
-  transform: translateX(0);
-}
-
-.scale__item--first .scale__text {
-  transform: scaleX(0.7);
-  transform-origin: left center;
-}
-
-.scale__item--last .scale__text {
-  transform: scaleX(0.7);
-  transform-origin: right center;
+  transform: translateX(0) scaleX(0.82);
+  transform-origin: left bottom;
 }
 
 .scale__item--last {
-  transform: translateX(-100%);
+  transform: translateX(-100%) scaleX(0.82);
+  transform-origin: right bottom;
+}
+
+.scale__item--midnight {
+  transform: translateX(-50%) scaleX(0.66);
 }
 
 .scale__text {
   display: block;
-  font-size: 8px;
+  font-family: var(--num);
+  font-size: 10px;
   font-style: normal;
-  line-height: 1.2;
-  color: var(--text-sub);
+  line-height: 14px;
+  color: var(--t3);
   white-space: nowrap;
-  letter-spacing: -0.1px;
-  font-variant-numeric: tabular-nums;
+  font-weight: 500;
+  letter-spacing: -0.2px;
+}
+
+.timeline--compact .scale__item {
+  transform: translateX(-50%) scaleX(0.68);
+}
+
+.timeline--compact .scale__item--first {
+  transform: translateX(0) scaleX(0.72);
+}
+
+.timeline--compact .scale__item--last {
+  transform: translateX(-100%) scaleX(0.72);
+}
+
+.timeline--compact .scale__item--midnight {
+  transform: translateX(-50%) scaleX(0.6);
 }
 
 .timeline--compact .scale__text {
-  letter-spacing: -0.3px;
+  font-size: 10px;
 }
 
-/* 「次日」两字比数字宽：横向压缩，保证单行且不压相邻刻度 */
+/* 卡片窄轨（约 256px）下奇数整点数字与邻标过近：刻度线仍 25 根全显、DOM 25 个标签全在，
+   视觉上隔小时显字（午夜「次日」与末位小时始终显示），避免数字粘连 */
+.timeline--compact .scale__item:nth-child(even):not(.scale__item--midnight):not(.scale__item--last) .scale__text {
+  color: transparent;
+}
+
 .scale__item--midnight .scale__text {
-  color: var(--text-sub);
-  transform: translateX(1px) scaleX(0.72);
+  letter-spacing: 0;
 }
 
 .legend {
   display: flex;
-  gap: 12px;
-  margin-top: 3px;
-  color: var(--text-sub);
-  font-size: 11px;
-}
-
-.timeline:not(.timeline--compact) .legend {
-  gap: 18px;
-}
-
-.timeline--compact .legend {
-  gap: 12px;
-  white-space: nowrap;
+  gap: 16px;
+  margin-top: 6px;
+  font-size: 12px;
+  color: var(--t3);
 }
 
 .legend__item {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 5px;
   white-space: nowrap;
 }
 
 .legend__swatch {
   width: 12px;
-  height: 3px;
-  border-radius: 1.5px;
+  height: 4px;
+  border-radius: 2px;
   display: inline-block;
 }
 
 .legend__swatch--booked {
-  background: var(--brand-green);
+  background: var(--ink);
 }
 
 .legend__swatch--free {
-  background: #edeff2;
+  background: #E3E6F4;
 }
 </style>

@@ -2,13 +2,14 @@
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { showConfirmDialog, showToast } from 'vant'
+import dayjs from 'dayjs'
 import PageState from '@/components/PageState.vue'
 import { cancelBooking, getMyBooking } from '@/api/booking'
 import { getErrorMessage } from '@/utils/request'
 import { formatAmount, formatDateTime, formatDuration } from '@/utils/format'
 import type { BookingStatus, BookingVO } from '@/types/booking'
 
-/** 预约详情（GET /api/bookings/{id}；可取消时支持取消） */
+/** 预约详情（GET /api/bookings/{id}；仅 PENDING_PAYMENT / CONFIRMED 可取消） */
 const props = defineProps<{ bookingId: string }>()
 
 const router = useRouter()
@@ -25,11 +26,32 @@ const STATUS_TEXT: Record<BookingStatus, string> = {
   EXPIRED: '已超时',
 }
 
+const STATUS_SUB: Record<BookingStatus, string> = {
+  PENDING_PAYMENT: '请在支付倒计时内完成支付，超时预约将自动关闭',
+  CONFIRMED: '请按时到店，向前台报预约号即可',
+  IN_USE: '正在使用中，祝唱得尽兴',
+  COMPLETED: '本次欢唱已结束，欢迎下次再来',
+  CANCELLED: '预约已取消，时段已释放',
+  EXPIRED: '超时未支付，预约已自动关闭',
+}
+
 const canCancel = computed(
   () =>
     booking.value?.bookingStatus === 'PENDING_PAYMENT' ||
     booking.value?.bookingStatus === 'CONFIRMED',
 )
+
+function hm(iso: string): string {
+  return dayjs(iso).format('HH:mm')
+}
+
+function md(iso: string): string {
+  return dayjs(iso).format('M/D')
+}
+
+function crossDay(start: string, end: string): boolean {
+  return dayjs(start).format('YYYY-MM-DD') !== dayjs(end).format('YYYY-MM-DD')
+}
 
 async function load(): Promise<void> {
   loading.value = true
@@ -73,125 +95,237 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="ktv-page detail">
-    <van-nav-bar
-      title="预约详情"
-      left-arrow
-      @click-left="router.back()"
-    />
+  <div class="ktv-page od-page">
+    <header class="k-topbar">
+      <button
+        type="button"
+        class="k-iconbtn"
+        aria-label="返回"
+        @click="router.back()"
+      >
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 5 8 12l6.5 7" /></svg>
+      </button>
+      <span class="k-topbar__title">预约详情</span>
+      <span class="k-spacer" />
+    </header>
 
     <PageState
       :loading="loading"
       :error="errorMessage"
       @retry="load"
     >
-      <section
-        v-if="booking"
-        class="card ktv-card"
-      >
-        <div class="card__row">
-          <span class="card__label">状态</span>
-          <span class="card__value">{{ STATUS_TEXT[booking.bookingStatus] }}</span>
-        </div>
-        <div class="card__row">
-          <span class="card__label">门店</span>
-          <span class="card__value">{{ booking.storeName }}</span>
-        </div>
-        <div class="card__row">
-          <span class="card__label">包厢</span>
-          <span class="card__value">{{ booking.roomName }}（{{ booking.roomTypeName }}）</span>
-        </div>
-        <div class="card__row">
-          <span class="card__label">时段</span>
-          <span class="card__value">
-            {{ formatDateTime(booking.startTime) }} — {{ formatDateTime(booking.endTime) }}
-          </span>
-        </div>
-        <div class="card__row">
-          <span class="card__label">套餐</span>
-          <span class="card__value">
-            {{ booking.setMealName }}（{{ formatDuration(booking.durationMinutes) }}）
-          </span>
-        </div>
-        <div class="card__row">
-          <span class="card__label">金额</span>
-          <span class="card__value card__value--amount">
-            {{ formatAmount(booking.packagePrice) }}
-          </span>
-        </div>
-        <div class="card__row">
-          <span class="card__label">预约号</span>
-          <span class="card__value">{{ booking.bookingNo }}</span>
-        </div>
-        <div
-          v-if="booking.orderNo"
-          class="card__row"
-        >
-          <span class="card__label">订单号</span>
-          <span class="card__value">{{ booking.orderNo }}</span>
-        </div>
-        <div class="card__row">
-          <span class="card__label">创建时间</span>
-          <span class="card__value">{{ formatDateTime(booking.createdAt) }}</span>
-        </div>
-      </section>
+      <template v-if="booking">
+        <section class="od-hero">
+          <div class="od-hero__eq" aria-hidden="true"><i /><i /><i /><i /></div>
+          <div class="od-hero__status">{{ STATUS_TEXT[booking.bookingStatus] }}</div>
+          <div class="od-hero__sub">{{ STATUS_SUB[booking.bookingStatus] }}</div>
+          <div class="od-hero__store">{{ booking.storeName }}</div>
+          <div class="od-hero__room">{{ booking.roomName }} · {{ booking.roomTypeName }} · {{ booking.setMealName }}</div>
+          <div class="od-hero__time">
+            <b>{{ hm(booking.startTime) }}</b>
+            <span>{{ md(booking.startTime) }}</span>
+            <i />
+            <b>{{ hm(booking.endTime) }}</b>
+            <span>{{ crossDay(booking.startTime, booking.endTime) ? '次日' : '同日' }}</span>
+          </div>
+        </section>
 
-      <div
-        v-if="canCancel"
-        class="actions"
-      >
-        <van-button
-          block
-          plain
-          type="danger"
-          @click="onCancel"
+        <section class="k-card info-card">
+          <div class="info-row"><span>状态</span><b>{{ STATUS_TEXT[booking.bookingStatus] }}</b></div>
+          <div class="info-row"><span>门店</span><b>{{ booking.storeName }}</b></div>
+          <div class="info-row"><span>包厢</span><b>{{ booking.roomName }}（{{ booking.roomTypeName }}）</b></div>
+          <div class="info-row"><span>时段</span><b class="num time-pair"><span>{{ formatDateTime(booking.startTime) }}</span><span>— {{ formatDateTime(booking.endTime) }}</span></b></div>
+          <div class="info-row"><span>套餐</span><b>{{ booking.setMealName }}（{{ formatDuration(booking.durationMinutes) }}）</b></div>
+          <div class="info-row"><span>金额</span><b class="accent">{{ formatAmount(booking.packagePrice) }}</b></div>
+          <div class="info-row"><span>预约号</span><b class="num">{{ booking.bookingNo }}</b></div>
+          <div
+            v-if="booking.orderNo"
+            class="info-row"
+          >
+            <span>订单号</span><b class="num">{{ booking.orderNo }}</b>
+          </div>
+          <div class="info-row"><span>创建时间</span><b class="num">{{ formatDateTime(booking.createdAt) }}</b></div>
+        </section>
+
+        <div
+          v-if="canCancel"
+          class="od-actions"
         >
-          取消预约
-        </van-button>
-      </div>
+          <button
+            type="button"
+            class="k-btn k-btn--danger-ghost"
+            @click="onCancel"
+          >
+            取消预约
+          </button>
+        </div>
+      </template>
     </PageState>
   </div>
 </template>
 
 <style scoped>
-.detail {
-  padding-bottom: 24px;
+.od-page {
+  padding-bottom: 32px;
 }
 
-.card {
-  margin: 12px;
-  padding: 6px 14px;
+.od-page :deep(.page-state > .err-panel),
+.od-page :deep(.page-state > .skel-card) {
+  margin: 12px 16px;
 }
 
-.card__row {
-  display: flex;
-  gap: 12px;
-  padding: 10px 0;
+.od-hero {
+  margin: 4px 16px 0;
+  padding: 20px 18px 18px;
+  background: var(--ink);
+  color: #fff;
+  border-radius: 22px;
+  position: relative;
+  overflow: hidden;
+}
+
+.od-hero__status {
+  font-size: 24px;
+  font-weight: 800;
+  letter-spacing: 0.5px;
+  line-height: 1.25;
+  color: #fff;
+}
+
+.od-hero__sub {
+  margin-top: 4px;
   font-size: 13px;
+  color: rgba(255, 255, 255, 0.76);
 }
 
-.card__row + .card__row {
-  border-top: 1px solid var(--ktv-color-border);
-}
-
-.card__label {
-  flex: 0 0 72px;
-  color: var(--ktv-color-text-weak);
-}
-
-.card__value {
-  flex: 1 1 0;
-  min-width: 0;
-  text-align: right;
-  word-break: break-all;
-}
-
-.card__value--amount {
-  color: var(--price-orange);
+.od-hero__store {
+  margin-top: 18px;
+  font-size: 15px;
   font-weight: 700;
 }
 
-.actions {
-  padding: 4px 12px 12px;
+.od-hero__room {
+  margin-top: 2px;
+  font-size: 13px;
+  color: rgba(255, 255, 255, 0.76);
+}
+
+.od-hero__time {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px dashed rgba(255, 255, 255, 0.22);
+}
+
+.od-hero__time b {
+  font-family: var(--num);
+  font-size: 22px;
+  font-weight: 700;
+}
+
+.od-hero__time span {
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.76);
+}
+
+.od-hero__time i {
+  flex: 1;
+  height: 1px;
+  background: rgba(255, 255, 255, 0.22);
+  position: relative;
+  min-width: 16px;
+}
+
+.od-hero__time i::after {
+  content: '';
+  position: absolute;
+  right: 0;
+  top: -3px;
+  border-left: 5px solid rgba(255, 255, 255, 0.32);
+  border-top: 3.5px solid transparent;
+  border-bottom: 3.5px solid transparent;
+}
+
+.od-hero__eq {
+  position: absolute;
+  right: 14px;
+  top: 18px;
+  display: flex;
+  gap: 4px;
+  align-items: flex-end;
+  height: 44px;
+  opacity: 0.85;
+}
+
+.od-hero__eq i {
+  width: 5px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.od-hero__eq i:nth-child(1) { height: 16px; }
+.od-hero__eq i:nth-child(2) { height: 34px; background: var(--primary); }
+.od-hero__eq i:nth-child(3) { height: 24px; }
+.od-hero__eq i:nth-child(4) { height: 42px; background: var(--accent); }
+
+.info-card {
+  margin: 12px 16px 0;
+  padding: 4px 16px;
+}
+
+.info-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 13px 0;
+  font-size: 14px;
+}
+
+.info-row + .info-row {
+  border-top: 1px solid var(--line);
+}
+
+.info-row span {
+  flex: 0 0 70px;
+  color: var(--t3);
+}
+
+.info-row b {
+  flex: 1;
+  text-align: right;
+  font-weight: 600;
+  color: var(--t1);
+  word-break: break-all;
+}
+
+.info-row b.num {
+  font-family: var(--num);
+  letter-spacing: 0.2px;
+}
+
+.info-row b.time-pair {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  word-break: normal;
+}
+
+.info-row b.accent {
+  color: var(--accent-ink);
+  font-family: var(--num);
+  font-size: 15px;
+}
+
+.od-actions {
+  display: flex;
+  gap: 10px;
+  margin: 16px 16px 0;
+}
+
+.od-actions .k-btn {
+  flex: 1;
 }
 </style>

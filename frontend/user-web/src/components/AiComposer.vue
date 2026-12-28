@@ -90,24 +90,32 @@ function onKeydown(event: KeyboardEvent): void {
   display: flex;
   align-items: flex-end;
   gap: 8px;
-  padding: 8px 12px calc(12px + env(safe-area-inset-bottom));
+  padding: 10px 12px calc(14px + env(safe-area-inset-bottom));
   background: #fff;
-  border-top: 1px solid #eceef1;
+  border-top: 1px solid var(--line);
   box-sizing: border-box;
+  font-family: var(--font);
 }
 
 .ai-composer__pill {
   flex: 1 1 auto;
   min-width: 0;
-  min-height: 40px;
-  max-height: 96px;
-  border-radius: 20px;
-  background: #f3f5f6;
-  padding: 9px 14px;
+  min-height: 44px;
+  max-height: 100px;
+  border-radius: 22px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  padding: 11px 16px;
   box-sizing: border-box;
   display: flex;
   align-items: center;
   overflow: hidden;
+}
+
+.ai-composer__pill:focus-within {
+  border-color: var(--primary);
+  background: #fff;
+  box-shadow: 0 0 0 3px var(--primary-soft);
 }
 
 .ai-composer__input {
@@ -120,56 +128,38 @@ function onKeydown(event: KeyboardEvent): void {
   outline: none;
   resize: none;
   background: transparent;
-  color: #1f2329;
+  color: var(--t1);
   font-size: 15px;
   line-height: 22px;
   font-family: inherit;
   box-sizing: border-box;
 }
 
-.ai-composer__input:disabled {
-  color: #8a8f99;
-}
+.ai-composer__input:disabled { color: var(--t3); }
 
 .ai-send {
-  flex: 0 0 38px;
-  width: 38px;
-  height: 38px;
+  flex: 0 0 44px;
+  width: 44px;
+  height: 44px;
   border-radius: 50%;
   border: 0;
   padding: 0;
   display: flex;
   align-items: center;
   justify-content: center;
-  background: #4ec24b;
+  background: var(--primary);
   color: #fff;
   cursor: pointer;
 }
 
-.ai-send svg {
-  width: 18px;
-  height: 18px;
-}
-
-.ai-send--disabled {
-  background: #e9ecef;
-  color: #a9afb8;
-  cursor: default;
-}
-
-.ai-send--stop {
-  background: #4ec24b;
-  cursor: pointer;
-}
-
-.ai-send--stop:active {
-  background: #43ad41;
-}
+.ai-send svg { width: 20px; height: 20px; }
+.ai-send--disabled { background: #E3E6F2; color: #9AA0BC; cursor: default; }
+.ai-send--stop { background: var(--ink); color: #fff; cursor: pointer; }
 
 .ai-send__square {
-  width: 12px;
-  height: 12px;
-  border-radius: 2px;
+  width: 13px;
+  height: 13px;
+  border-radius: 3px;
   background: #fff;
 }
 </style>
