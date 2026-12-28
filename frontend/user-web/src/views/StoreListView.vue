@@ -40,10 +40,11 @@ const loadingMore = ref(false)
 const finished = ref(false)
 const errorMessage = ref('')
 
-// 区域筛选：未选城市时区县下拉固定置灰（选项为选中城市下的去重区县）
+// 区域三级筛选：选项来自 regions；未选城市时区县下拉固定禁用并显示「全部区县」
 const regions = ref<StoreRegionVO[]>([])
 const regionsLoading = ref(false)
 const regionsError = ref(false)
+const selectedProvince = ref('')
 const selectedCity = ref('')
 const selectedDistrict = ref('')
 
@@ -63,20 +64,27 @@ const isEmpty = computed(
   () => !loading.value && errorMessage.value === '' && stores.value.length === 0,
 )
 
-const cityOptions = computed(() => {
-  const sorted = [...regions.value].sort(
-    (a, b) =>
-      (a.province || '').localeCompare(b.province || '', 'zh-CN') ||
-      (a.city || '').localeCompare(b.city || '', 'zh-CN'),
-  )
+/** 省份去重：保持 regions 返回顺序稳定（后端已按 province/city/district 升序） */
+const provinceOptions = computed(() => {
   const seen = new Set<string>()
-  const result: Array<{ province: string; city: string }> = []
-  for (const item of sorted) {
-    if (!item.city || seen.has(item.city)) {
-      continue
-    }
+  const result: string[] = []
+  for (const item of regions.value) {
+    if (!item.province || seen.has(item.province)) continue
+    seen.add(item.province)
+    result.push(item.province)
+  }
+  return result
+})
+
+/** 城市选项：已选省份只列该省下城市；未选省份列全部去重城市 */
+const cityOptions = computed(() => {
+  const seen = new Set<string>()
+  const result: string[] = []
+  for (const item of regions.value) {
+    if (selectedProvince.value && item.province !== selectedProvince.value) continue
+    if (!item.city || seen.has(item.city)) continue
     seen.add(item.city)
-    result.push({ province: item.province || '', city: item.city })
+    result.push(item.city)
   }
   return result
 })
@@ -85,17 +93,24 @@ const districtOptions = computed(() => {
   if (!selectedCity.value) {
     return []
   }
-  const set = new Set<string>()
+  const seen = new Set<string>()
   for (const item of regions.value) {
+    if (selectedProvince.value && item.province !== selectedProvince.value) continue
     if (item.city === selectedCity.value && item.district) {
-      set.add(item.district)
+      seen.add(item.district)
     }
   }
-  return Array.from(set).sort((a, b) => a.localeCompare(b, 'zh-CN'))
+  return Array.from(seen)
 })
 
 const hasActiveFilter = computed(
-  () => Boolean(appliedKeyword.value || selectedCity.value || selectedDistrict.value),
+  () =>
+    Boolean(
+      appliedKeyword.value ||
+        selectedProvince.value ||
+        selectedCity.value ||
+        selectedDistrict.value,
+    ),
 )
 
 function readRouteKeyword(): string {
@@ -121,6 +136,7 @@ function currentFilters() {
   return {
     status: 'OPEN' as const,
     keyword: appliedKeyword.value || undefined,
+    province: selectedProvince.value || undefined,
     city: selectedCity.value || undefined,
     district: selectedDistrict.value || undefined,
   }
@@ -325,6 +341,14 @@ async function loadRegions(): Promise<void> {
   }
 }
 
+/** 切换省份（含清空省份）：统一清空城市与区县，仅刷新一次 */
+function onProvinceChange(): void {
+  selectedCity.value = ''
+  selectedDistrict.value = ''
+  void refreshList()
+}
+
+/** 切换城市：统一清空区县，仅刷新一次 */
 function onCityChange(): void {
   selectedDistrict.value = ''
   void refreshList()
@@ -352,6 +376,7 @@ function clearSearch(): void {
 function resetFilters(): void {
   keyword.value = ''
   appliedKeyword.value = ''
+  selectedProvince.value = ''
   selectedCity.value = ''
   selectedDistrict.value = ''
   syncUrlKeyword('')
@@ -535,17 +560,36 @@ onBeforeUnmount(() => {
 
       <div class="filter-row">
         <label class="filter-select-wrap">
+          <span class="sr-only">选择省份</span>
+          <select
+            v-model="selectedProvince"
+            class="filter-select"
+            aria-label="选择省份"
+            :title="selectedProvince || '全部省份'"
+            :disabled="regionsLoading || regionsError"
+            @change="onProvinceChange"
+          >
+            <option value="">{{ regionsLoading ? '加载中…' : '全部省份' }}</option>
+            <option v-for="p in provinceOptions" :key="p" :value="p">
+              {{ p }}
+            </option>
+          </select>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 10 5 5 5-5" /></svg>
+        </label>
+
+        <label class="filter-select-wrap">
           <span class="sr-only">选择城市</span>
           <select
             v-model="selectedCity"
             class="filter-select"
             aria-label="选择城市"
+            :title="selectedCity || '全部城市'"
             :disabled="regionsLoading || regionsError"
             @change="onCityChange"
           >
-            <option value="">{{ regionsLoading ? '城市加载中…' : '全部城市' }}</option>
-            <option v-for="item in cityOptions" :key="item.city" :value="item.city">
-              {{ item.city }}
+            <option value="">{{ regionsLoading ? '加载中…' : '全部城市' }}</option>
+            <option v-for="c in cityOptions" :key="c" :value="c">
+              {{ c }}
             </option>
           </select>
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 10 5 5 5-5" /></svg>
@@ -557,25 +601,17 @@ onBeforeUnmount(() => {
             v-model="selectedDistrict"
             class="filter-select"
             aria-label="选择区县"
+            :title="selectedDistrict || '全部区县'"
             :disabled="!selectedCity || regionsLoading || regionsError"
             @change="onFilterChange"
           >
-            <option value="">{{ selectedCity ? '全部区县' : '先选城市' }}</option>
+            <option value="">全部区县</option>
             <option v-for="d in districtOptions" :key="d" :value="d">
               {{ d }}
             </option>
           </select>
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 10 5 5 5-5" /></svg>
         </label>
-
-        <button
-          v-if="hasActiveFilter"
-          type="button"
-          class="filter-clear"
-          @click="resetFilters"
-        >
-          清除
-        </button>
       </div>
 
       <div class="sort-row">
@@ -590,6 +626,14 @@ onBeforeUnmount(() => {
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s6.5-5.2 6.5-10.5a6.5 6.5 0 1 0-13 0C5.5 15.8 12 21 12 21Z" /><circle cx="12" cy="10.4" r="2.2" /></svg>
           <span>{{ locating ? '定位中…' : distanceSortOn ? '离我最近' : '距离排序' }}</span>
           <span v-if="distanceSortOn && !locating" class="dist-dot" aria-hidden="true" />
+        </button>
+        <button
+          v-if="hasActiveFilter"
+          type="button"
+          class="filter-clear"
+          @click="resetFilters"
+        >
+          清除
         </button>
         <button
           v-if="regionsError"
@@ -813,12 +857,12 @@ onBeforeUnmount(() => {
 .filter-select {
   width: 100%;
   height: 44px;
-  padding: 0 32px 0 12px;
+  padding: 0 26px 0 9px;
   border-radius: 12px;
   border: 1px solid var(--line);
   background: #fff;
   color: var(--t1);
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 600;
   font-family: inherit;
   appearance: none;
@@ -841,7 +885,7 @@ onBeforeUnmount(() => {
 
 .filter-select-wrap > svg {
   position: absolute;
-  right: 10px;
+  right: 7px;
   top: 50%;
   transform: translateY(-50%);
   width: 16px;
@@ -852,10 +896,10 @@ onBeforeUnmount(() => {
 
 .filter-clear {
   flex: 0 0 auto;
-  height: 44px;
-  padding: 0 12px;
+  height: 40px;
+  padding: 0 14px;
   border: 0;
-  border-radius: 12px;
+  border-radius: 999px;
   background: var(--primary-soft);
   color: var(--primary-deep);
   font-size: 13px;
