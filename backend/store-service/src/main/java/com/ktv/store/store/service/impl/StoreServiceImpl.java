@@ -34,6 +34,7 @@ public class StoreServiceImpl extends ServiceImpl<StoreMapper, StoreDO> implemen
         LambdaQueryWrapper<StoreDO> queryWrapper = new LambdaQueryWrapper<>();
         String keyword = queryDTO.getKeyword();
         queryWrapper
+                .eq(StringUtils.hasText(queryDTO.getProvince()), StoreDO::getProvince, queryDTO.getProvince())
                 .like(StringUtils.hasText(queryDTO.getCity()), StoreDO::getCity, queryDTO.getCity())
                 .eq(StringUtils.hasText(queryDTO.getDistrict()), StoreDO::getDistrict, queryDTO.getDistrict())
                 .like(StringUtils.hasText(queryDTO.getName()), StoreDO::getName, queryDTO.getName())
