@@ -185,12 +185,31 @@ function onPaymentCancelled(): void {
   void reload()
 }
 
-function amountLabel(booking: BookingVO): string {
-  return booking.paymentStatus === 'PAID' ? '实付金额' : '应付金额'
-}
 
 function timeText(iso: string): string {
   return dayjs(iso).format('YYYY-MM-DD HH:mm')
+}
+
+
+const STATUS_TAG: Record<BookingStatus, string> = {
+  PENDING_PAYMENT: 'tag--warn',
+  CONFIRMED: 'tag--ok',
+  IN_USE: 'tag--ok',
+  COMPLETED: 'tag--muted',
+  CANCELLED: 'tag--muted',
+  EXPIRED: 'tag--muted',
+}
+
+function hm(iso: string): string {
+  return dayjs(iso).format('HH:mm')
+}
+
+function md(iso: string): string {
+  return dayjs(iso).format('M/D')
+}
+
+function isCrossDay(start: string, end: string): boolean {
+  return dayjs(start).format('YYYY-MM-DD') !== dayjs(end).format('YYYY-MM-DD')
 }
 
 function durationText(booking: BookingVO): string {
@@ -225,20 +244,29 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="ktv-page orders">
-    <van-nav-bar
-      title="订单"
-      left-arrow
-      @click-left="goBack"
-    />
+  <div class="ktv-page orders-page">
+    <header class="k-topbar">
+      <button
+        type="button"
+        class="k-iconbtn"
+        aria-label="返回"
+        @click="goBack"
+      >
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 5 8 12l6.5 7" /></svg>
+      </button>
+      <span class="k-topbar__title">我的预约</span>
+      <span class="k-spacer" />
+    </header>
 
-    <div class="tabs">
+    <div class="orders-tabs" role="tablist" aria-label="预约状态">
       <button
         v-for="tab in TABS"
         :key="tab.label"
         type="button"
-        class="tabs__item"
-        :class="{ 'tabs__item--active': activeTab === tab.key }"
+        role="tab"
+        :aria-selected="activeTab === tab.key"
+        class="orders-tab"
+        :class="{ 'is-active': activeTab === tab.key }"
         @click="changeTab(tab.key)"
       >
         {{ tab.label }}
@@ -249,101 +277,85 @@ onMounted(() => {
       :loading="loading"
       :error="errorMessage"
       :empty="isEmpty"
-      empty-text="暂无订单"
+      empty-text="暂无相关预约"
       @retry="reload"
     >
       <ul class="cards">
         <li
           v-for="item in bookings"
           :key="item.bookingId"
-          class="card"
+          class="order-card"
+          role="button"
+          tabindex="0"
+          @click="goDetail(item)"
+          @keyup.enter="goDetail(item)"
         >
-          <div class="card__head">
-            <span class="card__store">
-              <van-icon name="shop-o" />
-              【{{ item.storeName }}】
-            </span>
-            <span class="card__status">{{ STATUS_TEXT[item.bookingStatus] }}</span>
+          <div class="order-card__top">
+            <span class="order-card__store">{{ item.storeName }}</span>
+            <span class="tag" :class="STATUS_TAG[item.bookingStatus]">{{ STATUS_TEXT[item.bookingStatus] }}</span>
+          </div>
+          <div class="order-card__room">
+            {{ item.roomName }}<small>{{ item.roomTypeName }} · {{ item.setMealName }}</small>
           </div>
 
-          <div class="card__body">
-            <div class="card__thumb">
-              <span>KTV</span>
+          <div class="order-time">
+            <div class="order-time__side">
+              <em>开始</em>
+              <b>{{ hm(item.startTime) }}</b>
+              <small>{{ md(item.startTime) }}</small>
             </div>
-            <div class="card__info">
-              <p class="card__room">
-                {{ item.roomName }}　【{{ item.roomTypeName || '包厢' }}】
-              </p>
-              <p class="card__meta">
-                下单时间：{{ timeText(item.createdAt) }}
-              </p>
-              <p class="card__amount">
-                {{ amountLabel(item) }}：<span>{{ formatAmount(item.packagePrice) }}</span>
-              </p>
+            <div class="order-time__mid">
+              <span>{{ durationText(item) }}</span>
+              <i />
             </div>
-          </div>
-
-          <div class="timeline">
-            <div class="timeline__side">
-              <span class="timeline__dot timeline__dot--start">起</span>
-              <span class="timeline__date">{{ timeText(item.startTime) }}</span>
-            </div>
-            <div class="timeline__mid">
-              <span class="timeline__duration">{{ durationText(item) }}</span>
-              <span class="timeline__line" />
-            </div>
-            <div class="timeline__side timeline__side--right">
-              <span class="timeline__dot timeline__dot--end">止</span>
-              <span class="timeline__date">{{ timeText(item.endTime) }}</span>
+            <div class="order-time__side order-time__side--right">
+              <em>结束</em>
+              <b>{{ hm(item.endTime) }}</b>
+              <small>{{ isCrossDay(item.startTime, item.endTime) ? '次日' : md(item.endTime) }}</small>
             </div>
           </div>
 
-          <div class="card__actions">
+          <div class="order-card__foot">
+            <span>下单 {{ timeText(item.createdAt) }}</span>
+            <span class="order-card__amount">{{ item.paymentStatus === 'PAID' ? '实付' : '应付' }} <b>{{ formatAmount(item.packagePrice) }}</b></span>
+          </div>
+
+          <div class="order-card__acts">
             <button
               v-if="canCancel(item)"
               type="button"
-              class="btn btn--ghost"
-              @click="onCancel(item)"
+              class="k-btn--sm-danger"
+              @click.stop="onCancel(item)"
             >
               取消预约
             </button>
             <button
               v-if="item.bookingStatus === 'PENDING_PAYMENT'"
               type="button"
-              class="btn btn--ghost"
-              @click="onPay(item)"
+              class="k-btn k-btn--primary k-btn--sm"
+              @click.stop="onPay(item)"
             >
               去支付
             </button>
             <button
               type="button"
-              class="btn btn--ghost"
-              @click="goDetail(item)"
+              class="k-btn k-btn--ghost k-btn--sm"
+              @click.stop="goDetail(item)"
             >
               查看详情
-            </button>
-            <button
-              type="button"
-              class="btn btn--ph"
-              @click="showToast('暂未开放')"
-            >
-              评价
             </button>
           </div>
         </li>
       </ul>
 
-      <div
+      <button
         v-if="hasMore"
+        type="button"
         class="load-more"
+        @click="loadMore"
       >
-        <button
-          type="button"
-          @click="loadMore"
-        >
-          加载更多
-        </button>
-      </div>
+        加载更多
+      </button>
     </PageState>
 
     <PaymentSheet
@@ -356,233 +368,220 @@ onMounted(() => {
 </template>
 
 <style scoped>
-.orders {
+.orders-page {
   padding-bottom: 24px;
-  background: var(--page-bg);
 }
 
-.tabs {
+.orders-tabs {
+  position: sticky;
+  top: 0;
+  z-index: 9;
   display: flex;
   gap: 18px;
-  padding: 12px 16px 8px;
-  background: #fff;
+  padding: 4px 16px 0;
+  background: var(--bg);
   overflow-x: auto;
+  scrollbar-width: none;
+  border-bottom: 1px solid var(--line);
 }
 
-.tabs__item {
-  position: relative;
+.orders-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.orders-tab {
   flex: 0 0 auto;
-  padding: 4px 0 8px;
-  border: none;
+  position: relative;
+  height: 46px;
+  padding: 0 2px;
+  border: 0;
   background: transparent;
   font-size: 14px;
-  color: #6b7280;
-}
-
-.tabs__item--active {
-  color: var(--text-main);
   font-weight: 600;
+  font-family: inherit;
+  color: var(--t3);
 }
 
-.tabs__item--active::after {
+.orders-tab.is-active {
+  color: var(--t1);
+  font-weight: 800;
+}
+
+.orders-tab.is-active::after {
   content: '';
   position: absolute;
   left: 50%;
   bottom: 0;
-  width: 20px;
+  width: 22px;
   height: 3px;
   border-radius: 2px;
-  background: var(--brand-green-deep);
+  background: var(--primary);
   transform: translateX(-50%);
 }
 
 .cards {
-  margin: 12px 16px 0;
-  padding: 0;
+  margin: 0;
+  padding: 12px 16px 8px;
   list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
 }
 
-.card {
-  margin-bottom: 12px;
-  padding: 14px;
+.order-card {
   background: #fff;
-  border-radius: 16px;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  padding: 14px 14px 12px;
+  cursor: pointer;
 }
 
-.card__head {
+.order-card__top {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
 }
 
-.card__store {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
+.order-card__store {
   font-size: 14px;
-  font-weight: 600;
-  color: var(--text-main);
-}
-
-.card__status {
-  flex: 0 0 auto;
-  font-size: 12px;
-  color: var(--brand-green-deep);
-}
-
-.card__body {
-  display: flex;
-  gap: 10px;
-  margin-top: 12px;
-}
-
-.card__thumb {
-  width: 72px;
-  height: 72px;
-  flex: 0 0 72px;
-  border-radius: 10px;
-  background: linear-gradient(150deg, #2f7a2c 0%, var(--brand-green) 100%);
-  color: #fff;
-  font-size: 12px;
   font-weight: 700;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.card__info {
-  flex: 1 1 0;
+  color: var(--t2);
   min-width: 0;
+  word-break: break-word;
 }
 
-.card__room {
-  margin: 0;
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--text-main);
+.order-card__room {
+  margin-top: 9px;
+  font-size: 16px;
+  font-weight: 800;
+  color: var(--t1);
+  line-height: 1.3;
 }
 
-.card__meta {
-  margin: 6px 0 0;
+.order-card__room small {
   font-size: 12px;
-  color: #8a8f99;
+  font-weight: 500;
+  color: var(--t3);
+  margin-left: 6px;
 }
 
-.card__amount {
-  margin: 4px 0 0;
-  font-size: 12px;
-  color: #8a8f99;
-}
-
-.card__amount span {
-  color: var(--price-orange);
-  font-size: 14px;
-  font-weight: 600;
-}
-
-.timeline {
+.order-time {
   display: flex;
   align-items: center;
-  gap: 8px;
-  margin-top: 12px;
-  padding: 10px;
-  border-radius: 10px;
-  background: var(--page-bg);
+  gap: 10px;
+  margin-top: 10px;
+  padding: 11px 12px;
+  border-radius: 14px;
+  background: var(--surface-2);
+  border: 1px dashed var(--line-2);
 }
 
-.timeline__side {
+.order-time__side {
   display: flex;
-  align-items: center;
-  gap: 6px;
+  flex-direction: column;
+  gap: 1px;
+  flex: 0 0 auto;
 }
 
-.timeline__side--right {
-  margin-left: auto;
+.order-time__side em {
+  font-style: normal;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--t3);
 }
 
-.timeline__dot {
-  width: 20px;
-  height: 20px;
-  border-radius: 50%;
-  font-size: 10px;
-  color: #fff;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
+.order-time__side b {
+  font-family: var(--num);
+  font-size: 20px;
+  font-weight: 700;
+  color: var(--t1);
+  line-height: 1.15;
 }
 
-.timeline__dot--start {
-  background: var(--brand-green);
+.order-time__side small {
+  font-size: 12px;
+  color: var(--t3);
+  font-family: var(--num);
+  font-weight: 600;
 }
 
-.timeline__dot--end {
-  background: var(--price-orange);
+.order-time__side--right {
+  align-items: flex-end;
 }
 
-.timeline__date {
-  font-size: 11px;
-  color: #4b5563;
-}
-
-.timeline__mid {
+.order-time__mid {
   flex: 1 1 0;
-  min-width: 0;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 2px;
-}
-
-.timeline__duration {
-  font-size: 11px;
-  color: var(--brand-green-deep);
-}
-
-.timeline__line {
-  width: 100%;
-  height: 1px;
-  background: #dfe3e1;
-}
-
-.card__actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
-  margin-top: 12px;
-}
-
-.btn {
-  min-height: 32px;
-  padding: 0 14px;
-  border-radius: 8px;
-  font-size: 13px;
-}
-
-.btn--ghost {
-  border: 1px solid #eceff1;
-  background: #fff;
-  color: #4b5563;
-}
-
-.btn--ph {
-  border: none;
-  background: var(--page-bg);
-  color: #b0b5bd;
-}
-
-.load-more {
-  padding: 4px 16px 24px;
+  gap: 4px;
+  color: var(--t3);
+  font-size: 12px;
+  min-width: 0;
   text-align: center;
 }
 
-.load-more button {
-  padding: 8px 20px;
-  border: 1px solid #eceff1;
-  border-radius: 999px;
+.order-time__mid i {
+  display: block;
+  width: 100%;
+  height: 1px;
+  background: var(--line-2);
+  position: relative;
+}
+
+.order-time__mid i::after {
+  content: '';
+  position: absolute;
+  right: 0;
+  top: -3px;
+  border-left: 5px solid var(--line-2);
+  border-top: 3.5px solid transparent;
+  border-bottom: 3.5px solid transparent;
+}
+
+.order-card__foot {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 11px;
+  font-size: 12px;
+  color: var(--t3);
+  font-family: var(--num);
+}
+
+.order-card__amount {
+  white-space: nowrap;
+}
+
+.order-card__amount b {
+  font-size: 17px;
+  color: var(--accent-ink);
+  font-weight: 700;
+  margin-left: 3px;
+}
+
+.order-card__acts {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 11px;
+  padding-top: 11px;
+  border-top: 1px solid var(--line);
+}
+
+.load-more {
+  width: calc(100% - 32px);
+  height: 44px;
+  margin: 2px 16px 26px;
+  border-radius: 14px;
+  border: 1px solid var(--line);
   background: #fff;
-  color: #4b5563;
-  font-size: 13px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--t2);
+  font-family: inherit;
 }
 </style>

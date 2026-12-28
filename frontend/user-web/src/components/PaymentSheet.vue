@@ -127,79 +127,81 @@ async function onPay(): Promise<void> {
   }
 }
 </script>
-
 <template>
   <van-popup
     :show="show"
     position="bottom"
     round
     :style="{ paddingBottom: 'env(safe-area-inset-bottom)' }"
+    :overlay-style="{ background: 'rgba(11, 14, 36, 0.52)' }"
     @update:show="(value: boolean) => { if (!cancelling) emit('update:show', value) }"
   >
     <div class="pay">
-      <div class="pay__head">
-        <span class="pay__title">模拟支付</span>
-        <van-icon
-          name="cross"
-          class="pay__close"
+      <div class="pay-head">
+        <span>模拟支付</span>
+        <button
+          type="button"
+          class="k-iconbtn pay-close"
+          aria-label="关闭"
           @click="onClose"
-        />
+        >
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18" /></svg>
+        </button>
       </div>
 
-      <p
-        v-if="payload"
-        class="pay__amount"
-      >
-        {{ formatAmount(payload.payableAmount) }}
-      </p>
-      <p
-        v-else
-        class="pay__amount"
-      >
-        —
-      </p>
+      <div class="pay-amount">
+        <template v-if="payload">{{ formatAmount(payload.payableAmount) }}</template>
+        <template v-else>—</template>
+      </div>
 
-      <p
+      <div
         v-if="payload"
-        class="pay__meta"
+        class="pay-meta"
       >
-        预约号 {{ payload.bookingNo }} · 订单 {{ payload.orderNo }}
-      </p>
+        <span>预约号 {{ payload.bookingNo }}</span>
+        <span>订单 {{ payload.orderNo }}</span>
+      </div>
 
-      <p
-        class="pay__countdown"
-        :class="{ 'pay__countdown--expired': expired }"
+      <div
+        class="pay-cd"
+        :class="{ 'pay-cd--expired': expired }"
       >
         <template v-if="expired">
           支付窗口已关闭，请重新预定
         </template>
         <template v-else>
-          请在 {{ countdown }} 内完成支付，超时订单自动关闭
+          请在 <b>{{ countdown }}</b> 内完成支付，超时订单自动关闭
         </template>
-      </p>
+      </div>
 
-      <div class="pay__actions">
-        <van-button
-          block
-          plain
-          :loading="cancelling"
+      <div class="pay-acts">
+        <button
+          type="button"
+          class="k-btn k-btn--ghost"
           :disabled="paying || cancelling"
           @click="onCancel"
         >
-          取消支付
-        </van-button>
-        <van-button
-          block
-          class="ktv-btn-brand"
-          :loading="paying"
-          :disabled="expired || cancelling"
+          <span
+            v-if="cancelling"
+            class="spinner"
+          />
+          {{ cancelling ? '取消中…' : '取消支付' }}
+        </button>
+        <button
+          type="button"
+          class="k-btn k-btn--primary pay-confirm"
+          :disabled="expired || cancelling || paying"
           @click="onPay"
         >
-          确认支付（模拟）
-        </van-button>
+          <span
+            v-if="paying"
+            class="spinner"
+          />
+          {{ paying ? '支付中…' : '确认支付（模拟）' }}
+        </button>
       </div>
 
-      <p class="pay__note">
+      <p class="pay-note">
         真实微信/支付宝支付不在 phase 1 范围，这里只调用模拟支付接口。
       </p>
     </div>
@@ -208,70 +210,94 @@ async function onPay(): Promise<void> {
 
 <style scoped>
 .pay {
-  padding: 16px 16px 20px;
+  padding: 14px 20px 24px;
 }
 
-.pay__head {
+.pay-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
 }
 
-.pay__title {
-  font-size: 15px;
-  font-weight: 600;
-}
-
-.pay__close {
-  color: var(--ktv-color-text-weak);
+.pay-head > span {
   font-size: 16px;
+  font-weight: 800;
+  color: var(--t1);
 }
 
-.pay__amount {
-  margin: 16px 0 4px;
-  font-size: 30px;
+.pay-close {
+  margin-right: -10px;
+}
+
+.pay-amount {
+  margin-top: 6px;
+  font-family: var(--num);
+  font-size: 42px;
   font-weight: 700;
-  color: var(--price-orange);
+  color: var(--accent-ink);
   text-align: center;
+  letter-spacing: 0.5px;
+  line-height: 1.15;
 }
 
-.pay__meta {
-  margin: 0;
-  color: var(--ktv-color-text-weak);
-  font-size: 11px;
-  text-align: center;
-}
-
-.pay__countdown {
-  margin: 14px 0 0;
-  padding: 8px 10px;
-  border-radius: 8px;
-  background: #f5f8f2;
-  color: #3d6b2f;
+.pay-meta {
+  margin-top: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  align-items: center;
   font-size: 12px;
+  color: var(--t3);
+  font-family: var(--num);
+}
+
+.pay-cd {
+  margin-top: 14px;
+  min-height: 46px;
+  padding: 12px;
+  border-radius: 14px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  color: var(--t2);
+  font-size: 13px;
   text-align: center;
+  line-height: 1.5;
 }
 
-.pay__countdown--expired {
-  background: #fdeeee;
-  color: #c0392b;
+.pay-cd b {
+  font-family: var(--num);
+  font-weight: 700;
+  color: var(--t1);
+  font-size: 14px;
 }
 
-.pay__actions {
+.pay-cd--expired {
+  background: var(--danger-soft);
+  border-color: #F6C9CD;
+  color: var(--danger);
+  font-weight: 700;
+}
+
+.pay-acts {
   display: flex;
   gap: 10px;
-  margin-top: 16px;
+  margin-top: 14px;
 }
 
-.pay__actions :deep(.van-button) {
+.pay-acts .k-btn {
   flex: 1 1 0;
   min-width: 0;
 }
 
-.pay__note {
+.pay-acts .pay-confirm {
+  flex: 1.25;
+}
+
+.pay-note {
   margin: 12px 0 0;
-  color: var(--ktv-color-text-weak);
-  font-size: 11px;
+  font-size: 12px;
+  color: var(--t3);
   text-align: center;
+  line-height: 1.6;
 }
 </style>

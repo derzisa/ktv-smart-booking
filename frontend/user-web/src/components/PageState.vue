@@ -1,65 +1,78 @@
 <script setup lang="ts">
-/**
- * 三态容器（AGENTS §7.4：加载中 / 空数据 / 加载失败都必须处理）
- * 用法：包住列表内容，把 loading / error / empty 三个状态交给它，
- * 数据正常时默认插槽才渲染。失败态提供"重试"事件，由调用方重新拉数据。
- */
-interface Props {
-  /** 是否加载中 */
-  loading?: boolean
-  /** 错误文案，非空即视为失败态 */
-  error?: string
-  /** 是否空数据（调用方判断，通常为「请求成功且列表长度为 0」） */
-  empty?: boolean
-  /** 空数据文案 */
-  emptyText?: string
-  /** 骨架屏行数 */
-  rows?: number
-}
+import { computed } from 'vue'
 
-const props = withDefaults(defineProps<Props>(), {
-  loading: false,
-  error: '',
-  empty: false,
-  emptyText: '暂无数据',
-  rows: 3,
-})
+/**
+ * 三态容器：加载中骨架 / 空数据引导 / 加载失败重试（props 与 retry 事件保持不变）
+ */
+const props = withDefaults(
+  defineProps<{
+    loading?: boolean
+    error?: string
+    empty?: boolean
+    emptyText?: string
+    rows?: number
+  }>(),
+  {
+    loading: false,
+    error: '',
+    empty: false,
+    emptyText: '暂无数据',
+    rows: 3,
+  },
+)
 
 const emit = defineEmits<{
   retry: []
 }>()
+
+const skeletonCards = computed(() => Math.max(1, Math.min(Math.ceil(props.rows / 2), 3)))
 </script>
 
 <template>
   <div class="page-state">
-    <van-skeleton
-      v-if="props.loading"
-      :row="props.rows"
-      row-width="100%, 100%, 60%"
-      class="page-state__skeleton"
-    />
+    <template v-if="props.loading">
+      <div
+        v-for="i in skeletonCards"
+        :key="i"
+        class="skel-card"
+      >
+        <div class="skel skel-card__thumb" />
+        <div class="skel-card__lines">
+          <div class="skel skel-card__line skel-card__line--1" />
+          <div class="skel skel-card__line skel-card__line--2" />
+          <div class="skel skel-card__line skel-card__line--3" />
+        </div>
+      </div>
+    </template>
 
-    <van-empty
+    <div
       v-else-if="props.error"
-      image="error"
-      :description="props.error"
+      class="err-panel"
     >
-      <van-button
-        round
-        size="small"
-        type="primary"
-        class="page-state__retry"
+      <span class="err-panel__ico">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 7v6M12 16.5v.01" /><circle cx="12" cy="12" r="9" /></svg>
+      </span>
+      <b>加载失败</b>
+      <p>{{ props.error }}</p>
+      <button
+        type="button"
+        class="k-btn k-btn--primary k-btn--sm"
         @click="emit('retry')"
       >
         重试
-      </van-button>
-    </van-empty>
+      </button>
+    </div>
 
-    <van-empty
+    <div
       v-else-if="props.empty"
-      image="search"
-      :description="props.emptyText"
-    />
+      class="guide"
+    >
+      <span class="guide__ico">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="6.5" /><path d="m16 16 4.5 4.5" /></svg>
+      </span>
+      <b>{{ props.emptyText }}</b>
+      <slot name="empty-action" />
+    </div>
 
     <slot v-else />
   </div>
@@ -70,13 +83,50 @@ const emit = defineEmits<{
   min-height: 120px;
 }
 
-.page-state__skeleton {
-  padding: 16px;
+.skel-card {
+  display: flex;
+  gap: 12px;
+  margin: 0 16px 10px;
+  padding: 14px;
   background: #fff;
-  border-radius: var(--ktv-radius, 8px);
+  border: 1px solid var(--line);
+  border-radius: 18px;
 }
 
-.page-state__retry {
-  width: 96px;
+.page-state > .err-panel,
+.page-state > .guide {
+  margin: 12px 16px;
+}
+
+.skel-card__thumb {
+  width: 58px;
+  height: 58px;
+  border-radius: 16px;
+  flex: 0 0 58px;
+}
+
+.skel-card__lines {
+  flex: 1;
+  min-width: 0;
+  padding-top: 2px;
+}
+
+.skel-card__line {
+  height: 10px;
+}
+
+.skel-card__line--1 {
+  width: 62%;
+  height: 12px;
+}
+
+.skel-card__line--2 {
+  width: 90%;
+  margin-top: 9px;
+}
+
+.skel-card__line--3 {
+  width: 48%;
+  margin-top: 8px;
 }
 </style>

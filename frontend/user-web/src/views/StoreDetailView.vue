@@ -11,6 +11,7 @@ import roomThumb from '@/assets/images/room-thumb.jpg'
 import { browseStoreRooms, getStore } from '@/api/store'
 import { listRoomRealtime } from '@/api/booking'
 import { getErrorMessage } from '@/utils/request'
+import { formatAmount, formatHm } from '@/utils/format'
 import type { RoomRealtimeVO } from '@/types/booking'
 import type { BrowseRoomVO, PackageVO, StoreVO } from '@/types/store'
 
@@ -37,15 +38,6 @@ const activeTypeId = ref('')
 const loading = ref(false)
 const errorMessage = ref('')
 
-/** 原型命名：城市-店名（城市去「市」） */
-const displayStoreName = computed(() => {
-  const current = store.value
-  if (!current) {
-    return '—'
-  }
-  const city = (current.city ?? '').replace(/市$/, '')
-  return city ? `${city}-${current.name}` : current.name
-})
 
 const dates = computed(() => {
   const WEEK = ['周日', '周一', '周二', '周三', '周四', '周五', '周六']
@@ -86,11 +78,6 @@ function packagesForRoom(room: BrowseRoomVO): PackageVO[] {
     .sort((a, b) => a.durationMinutes - b.durationMinutes || a.priceAmount - b.priceAmount)
 }
 
-function packageLabel(pkg: PackageVO): string {
-  const minutes = pkg.durationMinutes
-  const label = minutes % 60 === 0 ? `${minutes / 60}小时套餐` : `${minutes}分钟套餐`
-  return `${label} ¥${pkg.priceAmount / 100} 起`
-}
 
 function statusRank(room: BrowseRoomVO): number {
   if (room.status !== 'ENABLED') {
@@ -134,26 +121,6 @@ function statusText(room: BrowseRoomVO): { text: string; tone: 'free' | 'busy' |
   return { text: '空闲', tone: 'free' }
 }
 
-const safetyBadges = ['禁止未成年进入', '禁止黄赌毒', '禁止打架斗殴', '文明娱乐爱护卫生']
-
-const serviceRow = [
-  { label: '到店指引', icon: 'guide-o' },
-  { label: '到店开门', icon: 'lock' },
-  { label: '订单续时', icon: 'clock-o' },
-  { label: 'WiFi 连接', icon: 'wifi-o' },
-]
-
-const quickRow = [
-  { label: '特惠充值', icon: 'gold-coin-o', tone: 'gold' },
-  { label: '特惠团购', icon: 'shop-o', tone: 'orange' },
-  { label: '核销验券', icon: 'coupon-o', tone: 'green' },
-  { label: '联系客服', icon: 'service-o', tone: 'blue' },
-]
-
-function later(): void {
-  showToast('暂未开放')
-}
-
 function goStores(): void {
   void router.push('/stores')
 }
@@ -169,7 +136,7 @@ function typeCapacity(typeId: string): string {
   if (mins.length === 0 || maxs.length === 0) {
     return ''
   }
-  return `(${Math.min(...mins)}-${Math.max(...maxs)}人)`
+  return `${Math.min(...mins)}-${Math.max(...maxs)}人`
 }
 
 function capacityText(room: BrowseRoomVO): string {
@@ -179,6 +146,27 @@ function capacityText(room: BrowseRoomVO): string {
     return `${min}-${max}人`
   }
   return max ? `${max}人` : ''
+}
+
+
+const storeHoursText = computed(() => {
+  const current = store.value
+  if (!current || !current.openTime) {
+    return ''
+  }
+  return `${formatHm(current.openTime)}–${formatHm(current.closeTime)} 营业`
+})
+
+const storeStatusTag = computed(() =>
+  store.value?.status === 'OPEN'
+    ? { cls: 'tag--ok tag--dot', text: '营业中' }
+    : { cls: 'tag--muted', text: '已打烊（暂停营业）' },
+)
+
+function roomTagClass(tone: string): string {
+  if (tone === 'free') return 'tag--free tag--dot'
+  if (tone === 'busy') return 'tag--busy tag--dot'
+  return 'tag--muted'
 }
 
 async function loadRealtime(): Promise<void> {
@@ -270,137 +258,74 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="ktv-page detail">
-    <van-nav-bar
-      title="门店详情"
-      left-arrow
-      @click-left="goBack"
-    />
+  <div class="ktv-page detail-page">
+    <header class="k-topbar">
+      <button
+        type="button"
+        class="k-iconbtn"
+        aria-label="返回"
+        @click="goBack"
+      >
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 5 8 12l6.5 7" /></svg>
+      </button>
+      <span class="k-topbar__title">门店详情</span>
+      <button
+        type="button"
+        class="detail-switch"
+        @click="goStores"
+      >
+        切换门店
+      </button>
+    </header>
 
     <PageState
       :loading="loading && store === null"
       :error="errorMessage"
       @retry="loadAll"
     >
-      <section class="hero-head">
-        <div class="brand-row">
-          <span class="brand-row__logo"><van-icon name="music-o" /></span>
-          <span class="brand-row__name">KTV 智能预约</span>
+      <section class="detail-head">
+        <h1>{{ store?.name || '—' }}</h1>
+        <div class="detail-head__status">
+          <span class="tag" :class="storeStatusTag.cls">{{ storeStatusTag.text }}</span>
+          <span v-if="storeHoursText" class="detail-hours">{{ storeHoursText }}</span>
         </div>
-
-        <div class="safety">
-          <div
-            v-for="item in safetyBadges"
-            :key="item"
-            class="safety__item"
-          >
-            <span class="safety__mark">禁</span>
-            <span class="safety__text">{{ item }}</span>
+        <div class="detail-addr">
+          <p class="detail-addr__main">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 21s6.5-5.2 6.5-10.5a6.5 6.5 0 1 0-13 0C5.5 15.8 12 21 12 21Z" /><circle cx="12" cy="10.4" r="2.2" /></svg>
+            <span>{{ store?.address || '—' }}</span>
+          </p>
+          <div v-if="store?.contactNumber" class="detail-addr__sub">
+            联系电话 {{ store.contactNumber }}
+          </div>
+          <div class="detail-addr__row">
+            <button type="button" class="k-btn k-btn--ghost k-btn--sm" @click="onNavigate">导航</button>
+            <button type="button" class="k-btn k-btn--ghost k-btn--sm" @click="onCall">电话</button>
+          </div>
+          <div v-if="store && store.status === 'CLOSED'" class="detail-closed">
+            该门店已打烊（暂停营业），详情供参考
           </div>
         </div>
-
-        <div class="recharge-bar" @click="later">
-          <span class="recharge-bar__icon"><van-icon name="gold-coin-o" /></span>
-          <span class="recharge-bar__title">充值福利</span>
-          <span class="recharge-bar__sub">最高享 688 优惠</span>
-          <span class="recharge-bar__go">去充值 <van-icon name="arrow" /></span>
-        </div>
       </section>
 
-      <section class="head">
-        <div class="head__row">
-          <h1 class="head__name">
-            {{ displayStoreName }}
-          </h1>
-          <button
-            v-if="store"
-            type="button"
-            class="head__switch"
-            @click="goStores"
-          >
-            <van-icon name="exchange" /> 切换门店
-          </button>
-        </div>
-
-        <div class="addr">
-          <div class="addr__main">
-            <p class="addr__text">
-              {{ store?.address || '—' }}
-            </p>
-            <p class="addr__distance">距我 —</p>
-          </div>
-          <button
-            type="button"
-            class="addr__btn"
-            @click="onNavigate"
-          >
-            <van-icon name="guide-o" />
-            导航
-          </button>
-          <button
-            type="button"
-            class="addr__btn"
-            @click="onCall"
-          >
-            <van-icon name="phone-o" />
-            电话
-          </button>
-        </div>
-        <div class="tags">
-          <span>有停车位</span>
-          <span>全新装修</span>
-          <span>可自带酒水</span>
-        </div>
-
-        <div class="services">
-          <button
-            v-for="item in serviceRow"
-            :key="item.label"
-            type="button"
-            class="services__item"
-            @click="later"
-          >
-            <van-icon :name="item.icon" />
-            <span>{{ item.label }}</span>
-          </button>
-        </div>
-      </section>
-
-      <section class="quick-row">
-        <button
-          v-for="item in quickRow"
-          :key="item.label"
-          type="button"
-          class="quick-row__item"
-          @click="later"
-        >
-          <span class="quick-row__icon" :class="`quick-row__icon--${item.tone}`" >
-            <van-icon :name="item.icon" />
-          </span>
-          <span class="quick-row__label">{{ item.label }}</span>
-        </button>
-      </section>
-
-      <section class="block">
-        <div class="date-row">
+      <div class="detail-filter">
+        <div class="date-chips">
           <button
             v-for="item in dates"
             :key="item.key"
             type="button"
-            class="date-item"
-            :class="{ 'date-item--active': activeDate === item.key }"
+            class="date-chip"
+            :class="{ 'is-active': activeDate === item.key }"
             @click="changeDate(item.key)"
           >
-            <span class="date-item__label">{{ item.label }}</span>
-            <span class="date-item__day">{{ item.display }}</span>
+            <em>{{ item.label }}</em>
+            <b>{{ item.display }}</b>
           </button>
         </div>
-
-        <div class="type-row">
+        <div class="type-chips">
           <button
             type="button"
             class="type-chip"
-            :class="{ 'type-chip--active': activeTypeId === '' }"
+            :class="{ 'is-active': activeTypeId === '' }"
             @click="changeType('')"
           >
             全部
@@ -410,13 +335,13 @@ onMounted(() => {
             :key="type.id"
             type="button"
             class="type-chip"
-            :class="{ 'type-chip--active': activeTypeId === type.id }"
+            :class="{ 'is-active': activeTypeId === type.id }"
             @click="changeType(type.id)"
           >
-            {{ type.name }}{{ typeCapacity(type.id) }}
+            {{ type.name }}<small v-if="typeCapacity(type.id)">{{ typeCapacity(type.id) }}</small>
           </button>
         </div>
-      </section>
+      </div>
 
       <PageState
         :loading="loading && rooms.length === 0"
@@ -429,598 +354,324 @@ onMounted(() => {
           <li
             v-for="room in sortedRooms"
             :key="room.id"
-            class="room"
+            class="room-card"
+            :class="{ 'room-card--off': room.status !== 'ENABLED' }"
           >
-            <div class="room__top">
-              <div class="room__thumb">
-                <img :src="roomThumb" alt="" class="room__thumb-img">
-                <span
-                  v-if="statusText(room).text"
-                  class="room__thumb-status"
-                  :class="`room__thumb-status--${statusText(room).tone}`"
-                >{{ statusText(room).text }}</span>
+            <div class="room-card__head">
+              <div class="room-card__id">
+                <span class="room-no">{{ room.name }}</span>
+                <span class="room-type">{{ room.roomTypeName || '包厢' }}</span>
+                <span v-if="capacityText(room)" class="room-cap">{{ capacityText(room) }}</span>
               </div>
+              <span
+                v-if="statusText(room).text"
+                class="tag"
+                :class="roomTagClass(statusText(room).tone)"
+              >{{ statusText(room).text }}</span>
+            </div>
 
-              <div class="room__body">
-                <h3 class="room__name">
-                  {{ room.name }}
-                  <span class="room__type">【{{ room.roomTypeName || '包厢' }}】</span>
-                </h3>
-
-                <div class="room__tags">
-                  <span>平价酒水</span>
-                  <span>禁止未成年进入</span>
-                </div>
-
-                <p
-                  v-if="capacityText(room)"
-                  class="room__capacity"
+            <div class="room-card__mid">
+              <div class="room-thumb">
+                <img :src="roomThumb" alt="" class="room-thumb-img">
+              </div>
+              <div class="room-info">
+                <div
+                  v-for="pkg in packagesForRoom(room).slice(0, 2)"
+                  :key="pkg.id"
+                  class="room-line"
                 >
-                  {{ capacityText(room) }} | 音效 | 曲库 | 灯光
-                </p>
-
-                <div class="room__bottom">
-                  <div class="room__prices">
-                    <span
-                      v-for="pkg in packagesForRoom(room).slice(0, 2)"
-                      :key="pkg.id"
-                      class="room__price"
-                    >
-                      {{ packageLabel(pkg) }}
-                    </span>
-                  </div>
-
-                  <button
-                    type="button"
-                    class="room__book"
-                    @click="goBooking(room)"
-                  >
-                    预定
-                  </button>
+                  <span>{{ pkg.name }}</span>
+                  <b>{{ formatAmount(pkg.priceAmount) }}</b>
                 </div>
               </div>
+              <button
+                type="button"
+                class="k-btn k-btn--primary k-btn--sm room-book"
+                :class="{ 'room-book--off': room.status !== 'ENABLED' }"
+                @click="goBooking(room)"
+              >
+                {{ room.status === 'ENABLED' ? '预订' : '不可预订' }}
+              </button>
             </div>
 
             <AvailabilityBar
-              v-if="realtime[room.id]"
+              v-if="room.status === 'ENABLED' && realtime[room.id]"
               compact
               :display-start="realtime[room.id]!.displayStart"
               :display-end="realtime[room.id]!.displayEnd"
               :blocked="realtime[room.id]!.blockedIntervals"
             />
+            <div
+              v-else-if="room.status !== 'ENABLED'"
+              class="room-off-note"
+            >
+              {{ room.status === 'DISABLED' ? '该包厢已停用，暂不可预订' : '该包厢维护中，暂不可预订' }}
+            </div>
           </li>
         </ul>
       </PageState>
+
+      <div v-if="!roomsEmpty" class="detail-end">
+        没有更多包厢了
+      </div>
     </PageState>
   </div>
 </template>
 
 <style scoped>
-.detail {
+.detail-page {
   padding-bottom: 24px;
-  background: var(--page-bg);
 }
 
-.hero-head {
-  padding: 12px 12px 44px;
-  background: linear-gradient(160deg, var(--brand-green-deep) 0%, var(--brand-green) 100%);
-}
-
-.brand-row {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  color: #fff;
-  font-size: 13px;
-  font-weight: 600;
-}
-
-.brand-row__logo {
-  width: 22px;
-  height: 22px;
-  border-radius: 50%;
-  background: rgba(255, 255, 255, 0.24);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 13px;
-}
-
-.safety {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 6px;
-  padding: 10px 12px;
-  background: linear-gradient(120deg, var(--brand-green) 0%, var(--brand-green) 100%);
-}
-
-.safety__item {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 3px;
-  padding: 6px 2px;
-  border-radius: 8px;
-  background: rgba(255, 255, 255, 0.92);
-}
-
-.safety__mark {
-  width: 20px;
-  height: 20px;
-  border-radius: 50%;
-  border: 2px solid #e0378a;
-  color: #e0378a;
-  font-size: 11px;
-  font-weight: 700;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.safety__text {
-  font-size: 8px;
-  color: #2f7a2c;
-  text-align: center;
-  line-height: 1.2;
-}
-
-.recharge-bar {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin: 8px 12px 0;
-  padding: 8px 10px;
-  border-radius: 10px;
-  background: linear-gradient(100deg, var(--brand-green-soft) 0%, var(--brand-green-soft) 100%);
-  font-size: 11px;
-  color: #3f8f3f;
-}
-
-.recharge-bar__icon {
-  color: var(--brand-green);
-  font-size: 14px;
-}
-
-.recharge-bar__title {
-  font-weight: 600;
-}
-
-.recharge-bar__sub {
-  color: #8a8f99;
-}
-
-.recharge-bar__go {
-  margin-left: auto;
-  color: #3f8f3f;
-}
-
-.addr__main {
-  flex: 1 1 0;
-  min-width: 0;
-}
-
-.addr__distance {
-  margin: 2px 0 0;
-  font-size: 11px;
-  color: #b0b5bd;
-}
-
-.head {
-  margin: -24px 12px 0;
-  padding: 16px;
-  background: #fff;
-  border-radius: 16px;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
-}
-
-.head__row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.head__name {
-  flex: 1 1 0;
-  min-width: 0;
-  margin: 0;
-  font-size: 20px;
-  font-weight: 600;
-  color: var(--text-main);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.head__status {
-  flex: 0 0 auto;
-  padding: 2px 8px;
-  border-radius: 6px;
-  font-size: 11px;
-}
-
-.head__status--open {
-  background: var(--brand-green-soft);
-  color: #2f7a2c;
-}
-
-.head__status--closed {
-  background: #f2f3f5;
-  color: #8a8f99;
-}
-
-.addr {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin-top: 12px;
-  padding: 12px;
-  border-radius: 12px;
-  background: var(--page-bg);
-}
-
-.addr__text {
-  flex: 1 1 0;
-  min-width: 0;
-  margin: 0;
-  font-size: 12px;
-  line-height: 1.5;
-  color: #4b5563;
-}
-
-.addr__btn {
-  flex: 0 0 auto;
-  width: 44px;
-  padding: 0;
-  border: none;
-  background: transparent;
-  color: #4b5563;
-  font-size: 11px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 2px;
-}
-
-.block {
-  margin-top: 12px;
-  padding: 12px 16px 16px;
-  background: #fff;
-}
-
-.date-row {
-  display: flex;
-  gap: 6px;
-}
-
-.date-item {
-  flex: 1 1 0;
-  min-width: 0;
-  padding: 8px 4px;
-  border: 1px solid #eceff1;
-  border-radius: 10px;
-  background: var(--page-bg);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 2px;
-}
-
-.date-item--active {
-  border-color: transparent;
-  background: var(--brand-green-soft);
-}
-
-.date-item__label {
-  font-size: 12px;
-  color: #4b5563;
-}
-
-.date-item__day {
-  font-size: 11px;
-  color: #8a8f99;
-}
-
-.date-item--active .date-item__label,
-.date-item--active .date-item__day {
-  color: #1f5314;
-  font-weight: 600;
-}
-
-.type-row {
-  display: flex;
-  gap: 8px;
-  margin-top: 12px;
-  overflow-x: auto;
-}
-
-.type-chip {
-  flex: 0 0 auto;
-  padding: 5px 12px;
-  border: 1px solid #eceff1;
+.detail-switch {
+  height: 40px;
+  padding: 0 10px 0 12px;
   border-radius: 999px;
-  background: var(--page-bg);
-  color: #4b5563;
-  font-size: 12px;
+  border: 1px solid var(--line-2);
+  background: #fff;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--t1);
+  font-family: inherit;
+  margin-right: 4px;
+  flex: 0 0 auto;
 }
 
-.type-chip--active {
-  border-color: transparent;
-  background: var(--brand-green-soft);
-  color: #1f5314;
+.detail-head {
+  padding: 2px 20px 4px;
+}
+
+.detail-head h1 {
+  margin: 0;
+  font-size: 25px;
+  font-weight: 800;
+  letter-spacing: 0.2px;
+  line-height: 1.25;
+  color: var(--t1);
+  word-break: break-word;
+}
+
+.detail-head__status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+  flex-wrap: wrap;
+}
+
+.detail-hours {
+  font-family: var(--num);
+  font-size: 12px;
   font-weight: 600;
+  color: var(--t2);
+}
+
+.detail-addr {
+  margin-top: 12px;
+  padding: 14px;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+}
+
+.detail-addr__main {
+  margin: 0;
+  display: flex;
+  gap: 6px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--t1);
+  line-height: 1.5;
+}
+
+.detail-addr__main svg {
+  width: 15px;
+  height: 15px;
+  flex: 0 0 15px;
+  margin-top: 2px;
+  color: var(--t3);
+}
+
+.detail-addr__sub {
+  margin-top: 6px;
+  font-size: 12px;
+  color: var(--t3);
+  font-family: var(--num);
+}
+
+.detail-addr__row {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.detail-addr__row .k-btn {
+  flex: 1;
+}
+
+.detail-closed {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: #EEF0F7;
+  color: var(--t2);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.detail-filter {
+  position: sticky;
+  top: 0;
+  z-index: 12;
+  background: var(--bg);
+  padding: 8px 16px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
 }
 
 .rooms {
-  margin: 12px 16px 0;
-  padding: 0;
+  margin: 0;
+  padding: 0 16px;
   list-style: none;
-}
-
-.room {
-  margin-bottom: 12px;
-  padding: 12px;
-  background: #fff;
-  border-radius: 16px;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
-}
-
-.room__top {
   display: flex;
+  flex-direction: column;
   gap: 12px;
 }
 
-
-.head__switch {
-  flex: 0 0 auto;
-  padding: 3px 10px;
-  border: 1px solid #d9f2c8;
-  border-radius: 999px;
-  background: var(--brand-green-soft);
-  color: #3f8f3f;
-  font-size: 11px;
-}
-
-.tags {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin-top: 10px;
-}
-
-.tags span {
-  padding: 2px 8px;
-  border-radius: 4px;
-  background: #f2f4f2;
-  color: #6b7280;
-  font-size: 10px;
-}
-
-.services__item + .services__item {
-  border-left: 1px solid #eef1ee;
-}
-
-.services {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 4px;
-  margin-top: 12px;
-  padding-top: 12px;
-  border-top: 1px solid #f2f4f2;
-}
-
-.services__item {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 4px;
-  border: none;
-  background: transparent;
-  color: var(--text-sub);
-  font-size: 11px;
-}
-
-.services__item :deep(.van-icon) {
-  font-size: 18px;
-  color: var(--brand-green-deep);
-}
-
-.quick-row {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 4px;
-  margin-top: 10px;
-  padding: 14px 10px;
+.room-card {
   background: #fff;
-  border-radius: 14px;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  padding: 16px 16px 13px;
+  box-sizing: border-box;
 }
 
-.quick-row__item {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 6px;
-  border: none;
-  background: transparent;
-  opacity: 0.72;
-}
-
-.quick-row__icon {
-  width: 40px;
-  height: 40px;
-  border-radius: 50%;
+.room-card__head {
   display: flex;
   align-items: center;
-  justify-content: center;
-  font-size: 20px;
+  justify-content: space-between;
+  gap: 8px;
 }
 
-.quick-row__icon--gold {
-  background: var(--price-orange-soft);
-  color: #e0a11a;
-}
-
-.quick-row__icon--orange {
-  background: var(--price-orange-soft);
-  color: #ef8b2c;
-}
-
-.quick-row__icon--green {
-  background: var(--brand-green-soft);
-  color: var(--brand-green);
-}
-
-.quick-row__icon--blue {
-  background: #e6f3ff;
-  color: #2f8fe0;
-}
-
-.quick-row__label {
-  font-size: 11px;
-  color: #6b7280;
-}
-
-.room__tags {
+.room-card__id {
   display: flex;
+  align-items: baseline;
+  gap: 7px;
   flex-wrap: wrap;
-  gap: 4px;
-  margin-top: 5px;
+  min-width: 0;
 }
 
-.room__tags span {
-  padding: 1px 6px;
-  border-radius: 4px;
-  background: var(--brand-green-soft);
-  color: #4e9a45;
-  font-size: 10px;
+.room-no {
+  font-family: var(--num);
+  font-size: 21px;
+  font-weight: 700;
+  letter-spacing: 0.3px;
+  color: var(--t1);
+  line-height: 1.1;
 }
 
-.room__thumb {
-  position: relative;
-  width: 96px;
-  height: 120px;
-  flex: 0 0 96px;
-  border-radius: 8px;
+.room-type {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--t1);
+}
+
+.room-cap {
+  font-size: 12px;
+  color: var(--t3);
+}
+
+.room-card__mid {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.room-thumb {
+  width: 84px;
+  height: 63px;
+  flex: 0 0 84px;
+  border-radius: 12px;
   overflow: hidden;
-  background: var(--brand-green-soft);
+  background: #E6E9FA;
 }
 
-.room__thumb-img {
+.room-thumb-img {
   width: 100%;
   height: 100%;
   object-fit: cover;
   display: block;
 }
 
-.room__thumb-text {
-  color: #fff;
-  font-size: 13px;
-  font-weight: 700;
-  letter-spacing: 1px;
+.room-card--off .room-thumb {
+  opacity: 0.55;
 }
 
-.room__body {
-  flex: 1 1 0;
+.room-info {
+  flex: 1 1 auto;
   min-width: 0;
   display: flex;
   flex-direction: column;
+  justify-content: center;
+  gap: 4px;
 }
 
-.room__bottom {
+.room-line {
   display: flex;
-  align-items: flex-end;
+  align-items: baseline;
   justify-content: space-between;
-  gap: 8px;
-  margin-top: auto;
-}
-
-.room__name {
-  margin: 0;
-  font-size: 16px;
-  font-weight: 600;
-  color: var(--text-main);
-}
-
-.room__type {
+  gap: 6px;
   font-size: 12px;
-  font-weight: 400;
-  color: #4b5563;
+  color: var(--t2);
+  line-height: 1.4;
 }
 
-.room__badge {
-  padding: 1px 6px;
-  border-radius: 4px;
-  font-size: 10px;
+.room-line span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.room__badge--free {
-  background: var(--brand-green-soft);
-  color: #2f7a2c;
+.room-line b {
+  font-family: var(--num);
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--accent-ink);
+  white-space: nowrap;
 }
 
-.room__badge--busy {
-  background: var(--price-orange-soft);
-  color: var(--price-orange);
+.room-card--off .room-line b {
+  color: var(--t3);
 }
 
-.room__badge--off {
-  background: #f2f3f5;
-  color: #8a8f99;
-}
-
-.room__thumb-status {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  padding: 2px 0;
-  text-align: center;
-  font-size: 9px;
-  color: #fff;
-}
-
-.room__thumb-status--busy {
-  background: rgba(255, 138, 0, 0.9);
-}
-
-.room__thumb-status--free {
-  background: rgba(78, 194, 75, 0.9);
-}
-
-.room__thumb-status--off {
-  background: rgba(138, 143, 153, 0.9);
-}
-
-.room__capacity {
-  margin: 6px 0 0;
-  font-size: 12px;
-  color: #8a8f99;
-}
-
-.room__prices {
-  flex: 1 1 0;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  margin-top: 6px;
-}
-
-.room__price {
-  font-size: 12px;
-  color: var(--price-orange);
-}
-
-.room__book {
+.room-book {
   flex: 0 0 auto;
-  width: 56px;
-  height: 40px;
-  padding: 0;
-  border: none;
-  border-radius: 8px;
-  background: linear-gradient(120deg, #a8ef86 0%, var(--brand-green) 100%);
-  color: #1f5314;
+  min-width: 72px;
+  padding: 0 10px;
+}
+
+.room-book--off {
+  background: #E6E8F3;
+  color: #5F6588;
+}
+
+.room-off-note {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--surface-2);
+  border: 1px dashed var(--line-2);
   font-size: 13px;
-  font-weight: 600;
+  color: var(--t2);
+  line-height: 1.4;
+}
+
+.detail-end {
+  text-align: center;
+  font-size: 12px;
+  color: var(--t3);
+  padding: 16px 0 12px;
 }
 </style>

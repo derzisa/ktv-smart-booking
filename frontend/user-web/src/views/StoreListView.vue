@@ -7,6 +7,7 @@ import storeThumb from '@/assets/images/store-thumb.jpg'
 import aiEntry from '@/assets/images/ai-entry.png'
 import { listStores } from '@/api/store'
 import { getErrorMessage } from '@/utils/request'
+import { formatHm } from '@/utils/format'
 import type { StoreVO } from '@/types/store'
 
 /**
@@ -79,10 +80,17 @@ function onSearch(): void {
   void reload()
 }
 
-/** 原型命名：`城市-店名`，城市去掉末尾「市」；城市为空则只显示原名 */
-function displayName(store: StoreVO): string {
-  const city = (store.city ?? '').replace(/市$/, '')
-  return city ? `${city}-${store.name}` : store.name
+function clearSearch(): void {
+  keyword.value = ''
+  appliedKeyword.value = ''
+  void reload()
+}
+
+function hoursRange(store: StoreVO): string {
+  if (!store.openTime) {
+    return ''
+  }
+  return `${formatHm(store.openTime)}–${formatHm(store.closeTime)}`
 }
 
 function goDetail(id: string): void {
@@ -133,402 +141,370 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="ktv-page store-list">
-    <div class="ktv-hero">
-      <div class="cate">
-        <button type="button" class="cate__item cate__item--active">KTV</button>
-        <button type="button" class="cate__item cate__item--disabled" @click="showToast('暂未开放')">棋牌</button>
-        <button type="button" class="cate__item cate__item--disabled" @click="showToast('暂未开放')">台球</button>
-      </div>
-      <div class="search">
-        <van-icon
-          name="search"
-          class="search__icon"
-        />
+  <div class="ktv-page store-list-page">
+    <header class="stores-head">
+      <h1>门店</h1>
+      <p>{{ loading ? '正在加载门店…' : `共 ${total} 家营业门店` }}</p>
+      <div class="stores-search">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="6.5" /><path d="m16 16 4.5 4.5" /></svg>
         <input
           v-model="keyword"
-          class="search__input"
           type="search"
-          placeholder="搜索门店"
+          placeholder="搜索门店名称或地址"
+          autocomplete="off"
           @keyup.enter="onSearch"
         >
         <button
-          class="search__btn"
           type="button"
           @click="onSearch"
         >
           搜索
         </button>
       </div>
+    </header>
 
-      <!-- 附近门店 / 综合筛选：无排序与筛选能力，按规格保留位置但置灰，不做"点了没反应"的假控件 -->
-      <div class="filter-row">
-        <button
-          class="filter-pill"
-          type="button"
-          disabled
-        >
-          附近门店 <span class="filter-pill__caret">▾</span>
-        </button>
-        <button
-          class="filter-pill"
-          type="button"
-          disabled
-        >
-          综合筛选 <span class="filter-pill__caret">▾</span>
-        </button>
-      </div>
-    </div>
-
-    <PageState
-      :loading="loading"
-      :error="errorMessage"
-      :empty="isEmpty"
-      empty-text="暂无门店"
-      @retry="reload"
-    >
-      <ul class="cards">
-        <li
-          v-for="store in stores"
-          :key="store.id"
-          class="store-card"
-          role="button"
-          tabindex="0"
-          @click="goDetail(store.id)"
-          @keyup="onCardKeyup($event, store.id)"
-        >
-          <div class="store-card__main">
-            <div class="store-card__thumb">
-              <img :src="storeThumb" alt="" class="store-card__thumb-img">
-            </div>
-            <div class="store-card__body">
-              <div class="store-card__head">
-                <h3 class="store-card__name">
-                  {{ displayName(store) }}
-                </h3>
+    <main class="stores-body">
+      <PageState
+        :loading="loading"
+        :error="errorMessage"
+        :empty="isEmpty"
+        empty-text="没有找到相关门店"
+        @retry="reload"
+      >
+        <template #empty-action>
+          <button
+            v-if="appliedKeyword"
+            type="button"
+            class="k-btn k-btn--soft k-btn--sm"
+            @click="clearSearch"
+          >
+            清空搜索
+          </button>
+        </template>
+        <ul class="cards">
+          <li
+            v-for="store in stores"
+            :key="store.id"
+            class="store-card"
+            :class="{ 'store-card--closed': store.status !== 'OPEN' }"
+            role="button"
+            tabindex="0"
+            @click="goDetail(store.id)"
+            @keyup="onCardKeyup($event, store.id)"
+          >
+            <div class="store-card__top">
+              <div class="store-thumb">
+                <img :src="storeThumb" alt="" class="store-thumb__img">
               </div>
-              <div class="store-card__tags">
-                <span>免费停车</span>
-                <span>全新装修</span>
-                <span>可自带酒水</span>
+              <div class="store-card__main">
+                <div class="store-card__name">
+                  <span class="store-card__title">{{ store.name }}</span>
+                  <span class="tag" :class="store.status === 'OPEN' ? 'tag--ok tag--dot' : 'tag--muted'">{{ store.status === 'OPEN' ? '营业中' : '已打烊' }}</span>
+                </div>
+                <p class="store-card__addr">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 21s6.5-5.2 6.5-10.5a6.5 6.5 0 1 0-13 0C5.5 15.8 12 21 12 21Z" /><circle cx="12" cy="10.4" r="2.2" /></svg>
+                  <span>{{ store.district ? `${store.city}${store.district} · ` : `${store.city} · ` }}{{ store.address }}</span>
+                </p>
+                <div class="store-card__meta">
+                  <b v-if="hoursRange(store)">{{ hoursRange(store) }}</b>
+                  <i v-if="hoursRange(store) && store.contactNumber" />
+                  <span v-if="store.contactNumber">{{ store.contactNumber }}</span>
+                </div>
               </div>
-              <p class="store-card__addr">
-                <van-icon name="location-o" />
-                {{ store.city }} {{ store.address }}
-              </p>
             </div>
-          </div>
+            <div class="store-card__actions">
+              <button
+                type="button"
+                class="k-btn k-btn--ghost k-btn--sm"
+                :disabled="!canNavigate(store)"
+                @click.stop="openNavigate(store)"
+              >
+                导航
+              </button>
+              <button
+                type="button"
+                class="k-btn k-btn--ghost k-btn--sm"
+                :disabled="!canCall(store)"
+                @click.stop="callStore(store)"
+              >
+                电话
+              </button>
+              <button
+                type="button"
+                class="k-btn k-btn--primary k-btn--sm k-btn--grow"
+                @click.stop="goDetail(store.id)"
+              >
+                前往预订
+              </button>
+            </div>
+          </li>
+        </ul>
 
-          <div class="store-card__actions">
-            <button
-              type="button"
-              class="store-card__btn"
-              :disabled="!canNavigate(store)"
-              @click.stop="openNavigate(store)"
-            >
-              <van-icon name="guide-o" /> 导航
-            </button>
-            <button
-              type="button"
-              class="store-card__btn"
-              :disabled="!canCall(store)"
-              @click.stop="callStore(store)"
-            >
-              <van-icon name="phone-o" /> 电话
-            </button>
-            <button
-              type="button"
-              class="store-card__btn store-card__btn--primary"
-              @click.stop="goDetail(store.id)"
-            >
-              前往预定
-            </button>
-          </div>
-        </li>
-      </ul>
+        <van-list
+          v-model:loading="loadingMore"
+          :finished="finished"
+          :immediate-check="false"
+          finished-text="没有更多了"
+          loading-text="加载中…"
+          @load="loadMore"
+        />
+      </PageState>
 
-      <van-list
-        v-model:loading="loadingMore"
-        :finished="finished"
-        :immediate-check="false"
-        finished-text="没有更多了"
-        loading-text="加载中…"
-        @load="loadMore"
-      />
-    </PageState>
+    </main>
 
     <button
       type="button"
-      class="ai-entry"
+      class="ai-fab"
       aria-label="AI 智能预约助手"
       @click="goAi"
     >
-      <img :src="aiEntry" alt="" class="ai-entry__img">
+      <span class="ai-fab__ico"><img :src="aiEntry" alt=""></span>
+      <span>AI 助手</span>
     </button>
   </div>
 </template>
 
 <style scoped>
-.store-list {
-  padding-bottom: 16px;
+.store-list-page {
+  padding-bottom: 20px;
+  position: relative;
 }
 
-/* 门店页右侧悬浮 AI 入口（原型 02）：固定于视口，不随列表滚动；z-index 低于 Vant 弹层/Tabbar */
-.ai-entry {
-  position: fixed;
-  right: 0;
-  bottom: 32%;
-  z-index: 90;
-  width: 72px;
-  height: 72px;
-  padding: 0;
-  border: none;
-  border-radius: 50%;
-  background: transparent;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.16);
-  overflow: hidden;
-  cursor: pointer;
+.stores-head {
+  padding: calc(18px + env(safe-area-inset-top)) 16px 2px;
+  box-sizing: border-box;
 }
 
-.ai-entry__img {
-  display: block;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
+.stores-head h1 {
+  margin: 0;
+  font-size: 26px;
+  font-weight: 800;
+  letter-spacing: 0.3px;
+  color: var(--t1);
 }
 
-.cate {
-  display: flex;
-  align-items: center;
-  gap: 18px;
-  margin-bottom: 10px;
+.stores-head p {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: var(--t3);
 }
 
-.cate__item {
-  padding: 2px 0;
-  border: none;
-  background: transparent;
-  font-size: 17px;
-  font-weight: 600;
-  color: var(--text-main);
-}
-
-.cate__item--active {
-  border-bottom: 3px solid var(--brand-green-deep);
-}
-
-.cate__item--disabled {
-  color: #b9c0b8;
-  font-weight: 400;
-}
-
-.store-card__tags {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  margin-top: 6px;
-}
-
-.store-card__tags span {
-  padding: 1px 6px;
-  border-radius: 4px;
-  background: var(--brand-green-soft);
-  color: #4e9a45;
-  font-size: 10px;
-}
-
-.search {
+.stores-search {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 10px 14px;
+  margin-top: 14px;
+  height: 54px;
   background: #fff;
-  border-radius: 999px;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  padding: 0 4px 0 14px;
+  box-sizing: border-box;
 }
 
-.search__icon {
-  color: #8a8f99;
+.stores-search > svg {
+  width: 18px;
+  height: 18px;
+  color: var(--t3);
+  flex: 0 0 18px;
 }
 
-.search__input {
-  flex: 1 1 0;
+.stores-search input {
+  flex: 1;
   min-width: 0;
-  border: none;
+  border: 0;
   outline: none;
-  font-size: 14px;
-  color: var(--text-main);
   background: transparent;
+  font-size: 14px;
+  color: var(--t1);
+  font-family: inherit;
 }
 
-.search__btn {
-  padding: 6px 16px;
-  border: none;
-  border-radius: 999px;
-  background: var(--brand-green-deep);
+.stores-search input::placeholder {
+  color: var(--t4);
+}
+
+.stores-search button {
+  height: 44px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--ink);
   color: #fff;
-  font-size: 13px;
-  font-weight: 600;
+  font-size: 14px;
+  font-weight: 700;
+  flex: 0 0 auto;
 }
 
-.filter-row {
-  display: flex;
-  gap: 10px;
-  margin-top: 12px;
-}
-
-.filter-pill {
-  flex: 1 1 0;
-  min-width: 0;
-  padding: 9px 12px;
-  border: 1px solid rgba(255, 255, 255, 0.8);
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.6);
-  color: #6b7280;
-  font-size: 13px;
-}
-
-.filter-pill:disabled {
-  opacity: 0.7;
-}
-
-.filter-pill__caret {
-  font-size: 10px;
+.stores-body {
+  padding: 12px 0 8px;
 }
 
 .cards {
-  margin: 16px;
-  padding: 0;
+  margin: 0;
+  padding: 0 16px;
   list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
 }
 
 .store-card {
-  margin-bottom: 12px;
-  padding: 14px;
   background: #fff;
-  border-radius: 16px;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  padding: 14px 14px 12px;
   cursor: pointer;
+  box-sizing: border-box;
 }
 
-.store-card__main {
+.store-card__top {
   display: flex;
   gap: 12px;
 }
 
-.store-card__thumb-tag {
-  position: absolute;
-  left: 0;
-  bottom: 0;
-  padding: 1px 6px;
-  border-radius: 0 6px 0 8px;
-  background: rgba(255, 255, 255, 0.9);
-  color: #2f7a2c;
-  font-size: 9px;
-  font-weight: 600;
-}
-
-.store-card__thumb {
-  position: relative;
+.store-thumb {
+  width: 84px;
+  height: 84px;
+  flex: 0 0 84px;
+  border-radius: 16px;
   overflow: hidden;
-  width: 96px;
-  height: 96px;
-  flex: 0 0 96px;
-  border-radius: 12px;
-  background: var(--brand-green-soft);
+  background: #E6E9FA;
 }
 
-.store-card__thumb-img {
+.store-thumb__img {
   width: 100%;
   height: 100%;
   object-fit: cover;
   display: block;
 }
 
-.store-card__thumb-text {
-  color: #fff;
-  font-size: 15px;
-  font-weight: 700;
-  letter-spacing: 1px;
-}
-
-.store-card__body {
-  flex: 1 1 0;
+.store-card__main {
+  flex: 1;
   min-width: 0;
-}
-
-.store-card__head {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
 }
 
 .store-card__name {
-  flex: 1 1 0;
-  min-width: 0;
-  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  line-height: 1.3;
+}
+
+.store-card__title {
   font-size: 16px;
-  font-weight: 600;
-  line-height: 1.35;
-  color: var(--text-main);
+  font-weight: 700;
+  color: var(--t1);
+  word-break: break-word;
 }
 
-.store-card__status {
-  flex: 0 0 auto;
-  padding: 2px 8px;
-  border-radius: 6px;
-  font-size: 11px;
-  white-space: nowrap;
-}
-
-.store-card__status--open {
-  background: var(--brand-green-soft);
-  color: #2f7a2c;
-}
-
-.store-card__status--closed {
-  background: #f2f3f5;
-  color: #8a8f99;
+.store-card--closed .store-card__title {
+  color: var(--t2);
 }
 
 .store-card__addr {
-  margin: 8px 0 0;
-  color: #8a8f99;
+  display: flex;
+  gap: 4px;
+  margin: 5px 0 0;
   font-size: 12px;
-  line-height: 1.5;
+  color: var(--t2);
+  line-height: 1.45;
+}
+
+.store-card__addr svg {
+  width: 13px;
+  height: 13px;
+  flex: 0 0 13px;
+  margin-top: 2px;
+  color: var(--t3);
+}
+
+.store-card__meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--t3);
+  font-family: var(--num);
+  flex-wrap: wrap;
+}
+
+.store-card__meta b {
+  font-weight: 600;
+  color: var(--t2);
+}
+
+.store-card__meta i {
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background: var(--t4);
+  display: inline-block;
 }
 
 .store-card__actions {
   display: flex;
   gap: 8px;
   margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
 }
 
-.store-card__btn {
+.store-card__actions .k-btn {
+  flex: 0 0 auto;
+}
+
+.store-card__actions .k-btn--grow {
   flex: 1 1 0;
-  min-width: 0;
-  min-height: 36px;
-  padding: 0 6px;
-  border: 1px solid #eceff1;
-  border-radius: 10px;
-  background: #fff;
-  color: #4b5563;
-  font-size: 13px;
-  white-space: nowrap;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
 }
 
-.store-card__btn:disabled {
-  opacity: 0.45;
+.store-card__actions .k-btn:disabled {
+  opacity: 0.55;
 }
 
-.store-card__btn--primary {
-  border-color: transparent;
-  background: var(--brand-green-deep);
+.stores-body :deep(.van-list__finished-text),
+.stores-body :deep(.van-list__loading) {
+  font-size: 12px;
+  color: var(--t3);
+  line-height: 40px;
+  text-align: center;
+}
+
+.ai-fab {
+  position: fixed;
+  right: 14px;
+  bottom: calc(80px + env(safe-area-inset-bottom));
+  height: 50px;
+  padding: 0 16px 0 7px;
+  border-radius: 999px;
+  border: 0;
+  background: var(--ink);
   color: #fff;
-  font-weight: 600;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 700;
+  font-family: inherit;
+  box-shadow: 0 10px 26px rgba(11, 14, 36, 0.32);
+  z-index: 20;
+}
+
+.ai-fab__ico {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: var(--primary);
+  overflow: hidden;
+  flex: 0 0 36px;
+}
+
+.ai-fab__ico img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
 }
 </style>

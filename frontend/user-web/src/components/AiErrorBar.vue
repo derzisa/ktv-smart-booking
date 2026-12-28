@@ -24,51 +24,43 @@ const emit = defineEmits<{
   align-items: center;
   gap: 8px;
   width: 100%;
-  min-height: 40px;
+  min-height: 44px;
   padding: 6px 8px 6px 10px;
-  background: #fff4f2;
-  border: 1px solid #ffdada;
-  border-radius: 12px;
+  background: var(--danger-soft);
+  border: 1px solid #F6C9CD;
+  border-radius: 14px;
+  margin-bottom: 12px;
   box-sizing: border-box;
+  font-family: var(--font);
 }
 
 .ai-errorbar__icon {
-  flex: 0 0 18px;
-  width: 18px;
-  height: 18px;
+  flex: 0 0 20px;
+  width: 20px;
+  height: 20px;
   border-radius: 50%;
-  background: #faddd8;
-  color: #b42318;
+  background: #F9D2D6;
+  color: var(--danger);
   display: flex;
   align-items: center;
   justify-content: center;
 }
 
-.ai-errorbar__icon svg {
-  width: 11px;
-  height: 11px;
-}
+.ai-errorbar__icon svg { width: 12px; height: 12px; }
 
-.ai-errorbar__text {
-  flex: 1 1 auto;
-  font-size: 13px;
-  line-height: 18px;
-  font-weight: 500;
-  color: #b42318;
-  word-break: break-word;
-}
+.ai-errorbar__text { flex: 1 1 auto; font-size: 14px; line-height: 1.4; font-weight: 600; color: var(--danger); word-break: break-word; }
 
 .ai-errorbar__retry {
   flex: 0 0 auto;
-  height: 26px;
-  padding: 0 12px;
+  min-height: 40px;
+  height: 44px;
+  padding: 0 14px;
   border-radius: 999px;
-  border: 1px solid #f5c2bc;
+  border: 1px solid #F0B9BF;
   background: #fff;
-  color: #b42318;
-  font-size: 12px;
-  font-weight: 600;
+  color: var(--danger);
+  font-size: 13px;
+  font-weight: 700;
   font-family: inherit;
-  cursor: pointer;
 }
 </style>

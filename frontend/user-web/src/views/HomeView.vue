@@ -1,21 +1,20 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { showToast } from 'vant'
+import dayjs from 'dayjs'
 import { pageMyBookings } from '@/api/booking'
 import { useAuthStore } from '@/stores/auth'
-import { maskPhone } from '@/utils/auth'
-import { formatDateTime } from '@/utils/format'
+import { formatAmount } from '@/utils/format'
 import type { BookingStatus, BookingVO } from '@/types/booking'
 
 /**
- * 首页（原型 01，1:1 复刻）
- * - 装饰性文案（模块名、标签、按钮名）静态展示
- * - 业务数值（余额/优惠券/成长值）无接口 → 一律「—」，不编数字
- * - 未实现项：灰显 + 点击 toast「暂未开放」，不跳死链
+ * 首页（Night Signal 重塑）：墨色头部 + AI 助手入口 + 最近预约真实数据
+ * 删除充值/余额/积分/优惠券/团购/客服/邀请/品牌活动等占位模块
  */
 const router = useRouter()
 const auth = useAuthStore()
+
+const APP_TITLE = import.meta.env.VITE_APP_TITLE || 'KTV 预约'
 
 const latest = ref<BookingVO | null>(null)
 const loading = ref(false)
@@ -30,24 +29,20 @@ const STATUS_TEXT: Record<BookingStatus, string> = {
   EXPIRED: '已超时',
 }
 
-const STATUS_TYPE: Record<BookingStatus, 'success' | 'warning' | 'default' | 'primary'> = {
-  PENDING_PAYMENT: 'warning',
-  CONFIRMED: 'success',
-  IN_USE: 'primary',
-  COMPLETED: 'default',
-  CANCELLED: 'default',
-  EXPIRED: 'default',
+const STATUS_TAG: Record<BookingStatus, string> = {
+  PENDING_PAYMENT: 'tag--warn',
+  CONFIRMED: 'tag--ok',
+  IN_USE: 'tag--ok',
+  COMPLETED: 'tag--muted',
+  CANCELLED: 'tag--muted',
+  EXPIRED: 'tag--muted',
 }
 
-const phoneMasked = computed(() => (auth.phone ? maskPhone(auth.phone) : ''))
-const showGuide = computed(() => !loading.value && latest.value === null)
-
-const quickEntries = [
-  { label: '会员充值', icon: 'gold-coin-o', tone: 'gold' },
-  { label: '积分商城', icon: 'gift-o', tone: 'orange' },
-  { label: '自助验券', icon: 'coupon-o', tone: 'green' },
-  { label: '联系客服', icon: 'service-o', tone: 'blue' },
-]
+const greeting = computed(() => {
+  const hour = dayjs().hour()
+  const word = hour < 11 ? '早上好' : hour < 18 ? '下午好' : '晚上好'
+  return auth.isLoggedIn ? `${word}，${auth.nickname}` : `欢迎来到 ${APP_TITLE}`
+})
 
 async function loadLatest(): Promise<void> {
   if (!auth.isLoggedIn) {
@@ -72,6 +67,22 @@ function goStores(): void {
   void router.push('/stores')
 }
 
+function goAi(): void {
+  void router.push('/ai-assistant')
+}
+
+function goOrders(): void {
+  void router.push('/orders')
+}
+
+function goMineOrLogin(): void {
+  if (auth.isLoggedIn) {
+    void router.push('/mine')
+  } else {
+    void router.push({ path: '/login', query: { redirect: '/' } })
+  }
+}
+
 function goLogin(): void {
   void router.push({ path: '/login', query: { redirect: '/' } })
 }
@@ -82,802 +93,503 @@ function goBookingDetail(): void {
   }
 }
 
-function later(): void {
-  showToast('暂未开放')
-}
-
 onMounted(() => {
   void loadLatest()
 })
 </script>
 
 <template>
-  <div class="ktv-page home">
-    <!-- Banner：16:7，渐变底 + 右侧音符装饰 -->
-    <header class="hero">
-      <div class="hero__text">
-        <p class="hero__eyebrow">
-          KTV 智能预约
-        </p>
-        <h1 class="hero__title">
-          想唱就唱
-        </h1>
-        <p class="hero__sub">
-          在线选门店 · 选包厢 · 任意时段
-        </p>
-      </div>
-      <span class="hero__deco"><van-icon name="music-o" /></span>
-      <span class="hero__disc" />
-    </header>
-
-    <!-- 用户卡：左信息 + 右侧两列数值 + 底部成长值 -->
-    <section class="account">
-      <div class="account__top">
-        <div class="account__avatar">
-          {{ auth.isLoggedIn ? auth.nickname.slice(0, 1) : '访' }}
-        </div>
-        <div class="account__info">
-          <div class="account__name-row">
-            <span class="account__name">{{ auth.isLoggedIn ? auth.nickname : '未登录' }}</span>
-            <span class="account__level">LV—</span>
-          </div>
-          <p class="account__phone">
-            {{ auth.isLoggedIn ? phoneMasked : '登录后可查预约、下单支付' }}
-          </p>
-        </div>
+  <div class="ktv-page home-page">
+    <header class="home-hero">
+      <div class="home-brand">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13" /><circle cx="6" cy="18" r="3" /><circle cx="18" cy="16" r="3" /></svg>
+        </span>
+        <span>{{ APP_TITLE }}</span>
         <button
-          v-if="!auth.isLoggedIn"
           type="button"
-          class="account__login"
-          @click="goLogin"
+          class="home-ava"
+          aria-label="我的"
+          @click="goMineOrLogin"
         >
-          去登录
+          {{ auth.isLoggedIn ? auth.nickname.slice(0, 1) : '登' }}
         </button>
-        <div
-          v-else
-          class="account__numbers"
-        >
-          <div class="account__num">
-            <span class="account__num-value">¥—</span>
-            <span class="account__num-label">账户余额</span>
-          </div>
-          <div class="account__num">
-            <span class="account__num-value">—</span>
-            <span class="account__num-label">优惠券</span>
-          </div>
-        </div>
       </div>
-
-      <div class="account__growth">
-        <span class="account__growth-bar" />
-        <span class="account__growth-text">成长值 —/—</span>
-      </div>
-    </section>
-
-    <!-- 模块宫格：左大 + 右两小 + 下方一块 -->
-    <section class="modules">
+      <p class="home-greet">{{ greeting }}</p>
+      <h1 class="home-title">选个时段，开唱<span class="title-dot">.</span></h1>
       <button
         type="button"
-        class="module-ai"
+        class="home-search"
         @click="goStores"
       >
-        <span class="module-ai__badge">AI 智慧 KTV</span>
-        <span class="module-ai__figure"><van-icon name="music-o" /></span>
-        <span class="module-ai__foot">
-          <span class="module-ai__sub">马上开唱</span>
-          <span class="module-ai__go">GO</span>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="6.5" /><path d="m16 16 4.5 4.5" /></svg>
+        <span class="home-search__placeholder">搜索门店名称或地址</span>
+        <span class="home-search__btn">选门店</span>
+      </button>
+      <div class="home-eq" aria-hidden="true"><i /><i /><i /><i /><i /></div>
+    </header>
+
+    <main class="home-body">
+      <button
+        type="button"
+        class="ai-card"
+        @click="goAi"
+      >
+        <span class="ai-card__ico" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2.8c.7 4.7 2.2 6.2 6.9 6.9-4.7.7-6.2 2.2-6.9 6.9-.7-4.7-2.2-6.2-6.9-6.9 4.7-.7 6.2-2.2 6.9-6.9Z" /></svg>
+        </span>
+        <span class="ai-card__txt">
+          <b>AI 智能预约助手</b>
+          <em>说出门店、时间和人数，我来帮你查空档</em>
+        </span>
+        <span class="ai-card__go" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 6 6 6-6 6" /></svg>
         </span>
       </button>
 
-      <div class="module-col">
-        <button
-          type="button"
-          class="module-sm"
-          @click="later"
-        >
-          <span class="module-sm__title">棋牌台球</span>
-          <span class="module-sm__sub">不止 KTV</span>
-          <span class="module-sm__icon"><van-icon name="apps-o" /></span>
-        </button>
-        <button
-          type="button"
-          class="module-sm"
-          @click="later"
-        >
-          <span class="module-sm__title">社群福利</span>
-          <span class="module-sm__sub">优惠领不停</span>
-          <span class="module-sm__icon"><van-icon name="gift-o" /></span>
-        </button>
-      </div>
-
-      <button
-        type="button"
-        class="module-wide"
-        @click="later"
-      >
-        <span class="module-wide__title">酒水超市</span>
-        <span class="module-wide__sub">好酒好滋味</span>
-        <span class="module-wide__icon"><van-icon name="shop-o" /></span>
-      </button>
-    </section>
-
-    <!-- 四个彩色圆底图标入口 -->
-    <section class="quick">
-      <button
-        v-for="item in quickEntries"
-        :key="item.label"
-        type="button"
-        class="quick__item"
-        @click="later"
-      >
-        <span
-          class="quick__icon"
-          :class="`quick__icon--${item.tone}`"
-        >
-          <van-icon :name="item.icon" />
-        </span>
-        <span class="quick__label">{{ item.label }}</span>
-      </button>
-    </section>
-
-    <!-- 最近预约（真实数据） -->
-    <section class="recent">
-      <div class="recent__head">
-        <h2 class="recent__title">
-          最近预约
-        </h2>
-        <button
-          v-if="latest"
-          type="button"
-          class="recent__more"
-          @click="goBookingDetail"
-        >
-          查看详情
-        </button>
-      </div>
-
-      <div
-        v-if="loading"
-        class="panel"
-      >
-        <van-skeleton
-          title
-          :row="2"
-        />
-      </div>
-
-      <div
-        v-else-if="latest"
-        class="panel panel--booking"
-        role="button"
-        @click="goBookingDetail"
-      >
-        <div class="panel__row">
-          <span class="panel__store">{{ latest.storeName }}</span>
-          <van-tag :type="STATUS_TYPE[latest.bookingStatus]">
-            {{ STATUS_TEXT[latest.bookingStatus] }}
-          </van-tag>
+      <section class="recent">
+        <div class="home-sec">
+          <h2>最近预约</h2>
+          <button
+            v-if="auth.isLoggedIn"
+            type="button"
+            @click="goOrders"
+          >
+            全部
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 6 6 6-6 6" /></svg>
+          </button>
         </div>
-        <p class="panel__room">
-          {{ latest.roomName }} · {{ latest.setMealName }}
-        </p>
-        <p class="panel__time">
-          {{ formatDateTime(latest.startTime) }} 起
-        </p>
-      </div>
 
-      <div
-        v-else-if="showGuide"
-        class="panel panel--guide"
-      >
-        <span class="panel__guide-icon">
-          <van-icon
-            name="music-o"
-            size="26"
-          />
-        </span>
-        <p class="panel__guide-title">
-          还没有预约，去选个门店
-        </p>
-        <p class="panel__guide-sub">
-          {{ unavailable ? '预约记录暂时取不到，选门店后可正常下单' : '挑一间包厢，随时开唱' }}
-        </p>
-        <button
-          type="button"
-          class="panel__cta"
-          @click="goStores"
+        <div
+          v-if="loading"
+          class="skel-card"
+          aria-busy="true"
         >
-          去选门店
-        </button>
-      </div>
-    </section>
+          <div class="skel skel-line w40" />
+          <div class="skel skel-line w80 tall" />
+          <div class="skel skel-line w55" />
+        </div>
 
-    <!-- 邀请卡 -->
-    <section class="invite">
-      <span class="invite__figure"><van-icon name="gift-o" /></span>
-      <div class="invite__text">
-        <p class="invite__title">
-          邀请好友得大额无门槛券
-        </p>
-        <p class="invite__sub">
-          邀请新用户下单，无门槛券直接到手
-        </p>
-      </div>
-      <button
-        type="button"
-        class="invite__btn"
-        @click="later"
-      >
-        去邀请
-      </button>
-    </section>
+        <article
+          v-else-if="latest"
+          class="recent-card"
+          role="button"
+          tabindex="0"
+          @click="goBookingDetail"
+          @keyup.enter="goBookingDetail"
+        >
+          <div class="recent-card__top">
+            <span class="tag" :class="STATUS_TAG[latest.bookingStatus]">{{ STATUS_TEXT[latest.bookingStatus] }}</span>
+            <span class="recent-card__date">{{ dayjs(latest.startTime).format('MM-DD HH:mm') }}</span>
+          </div>
+          <div class="recent-card__name">{{ latest.storeName }}</div>
+          <div class="recent-card__meta">{{ latest.roomName }} · {{ latest.setMealName }} · {{ formatAmount(latest.packagePrice) }}</div>
+          <div class="recent-card__foot">
+            <span>预约号 {{ latest.bookingNo }}</span>
+            <span class="go">查看详情 ›</span>
+          </div>
+        </article>
 
-    <!-- 品牌活动 -->
-    <section class="activity">
-      <div class="activity__head">
-        <h2 class="activity__title">
-          品牌活动
-        </h2>
-        <span class="activity__more">更多 <van-icon name="arrow" /></span>
-      </div>
-      <div class="activity__banner">
-        <span class="activity__banner-text">四方朋友 · 联名活动</span>
-      </div>
-    </section>
+        <div
+          v-else-if="!auth.isLoggedIn"
+          class="guide"
+        >
+          <span class="guide__ico" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3.5" y="5" width="17" height="15.5" rx="2.5" /><path d="M8 3v4M16 3v4M3.5 10.5h17" /></svg>
+          </span>
+          <b>登录后查看预约</b>
+          <p>登录即可同步你的预约与支付状态</p>
+          <button
+            type="button"
+            class="k-btn k-btn--primary k-btn--sm"
+            @click="goLogin"
+          >
+            去登录
+          </button>
+        </div>
+
+        <div
+          v-else-if="unavailable"
+          class="guide"
+        >
+          <span class="guide__ico" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 7v6M12 17v.01" /><circle cx="12" cy="12" r="9" /></svg>
+          </span>
+          <b>预约记录暂时取不到</b>
+          <p>可重试加载，或直接前往门店下单</p>
+          <button
+            type="button"
+            class="k-btn k-btn--soft k-btn--sm"
+            @click="loadLatest"
+          >
+            重试
+          </button>
+          <button
+            type="button"
+            class="k-btn k-btn--ghost k-btn--sm"
+            @click="goStores"
+          >
+            去选门店
+          </button>
+        </div>
+
+        <div
+          v-else
+          class="guide"
+        >
+          <span class="guide__ico" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3.5" y="5" width="17" height="15.5" rx="2.5" /><path d="M8 3v4M16 3v4M3.5 10.5h17" /></svg>
+          </span>
+          <b>还没有预约</b>
+          <p>挑一间包厢，选个时间就能订</p>
+          <button
+            type="button"
+            class="k-btn k-btn--primary k-btn--sm"
+            @click="goStores"
+          >
+            去选门店
+          </button>
+        </div>
+      </section>
+    </main>
   </div>
 </template>
 
 <style scoped>
-.home {
-  padding: 0 12px 24px;
-  background: var(--page-bg);
+.home-page {
+  padding-bottom: 20px;
 }
 
-/* Banner 16:7 */
-.hero {
+.home-hero {
   position: relative;
-  overflow: hidden;
-  margin: 0 -12px;
-  padding: 16px;
-  aspect-ratio: 16 / 7;
-  box-sizing: border-box;
-  display: flex;
-  align-items: center;
-  background: linear-gradient(135deg, var(--brand-green) 0%, var(--brand-green) 55%, var(--brand-green) 100%);
+  padding: calc(18px + env(safe-area-inset-top)) 20px 26px;
+  background: var(--ink);
   color: #fff;
+  border-radius: 0 0 30px 30px;
+  overflow: hidden;
+  box-sizing: border-box;
 }
 
-.hero__eyebrow {
-  margin: 0;
-  font-size: 11px;
-  opacity: 0.85;
-}
-
-.hero__title {
-  margin: 6px 0 2px;
-  font-size: 24px;
-  font-weight: 700;
-  letter-spacing: 1px;
-}
-
-.hero__sub {
-  margin: 0;
-  font-size: 11px;
-  opacity: 0.9;
-}
-
-.hero__deco {
-  position: absolute;
-  right: 18px;
-  top: 14px;
-  font-size: 40px;
-  color: rgba(255, 255, 255, 0.85);
-}
-
-.hero__disc {
-  position: absolute;
-  right: -20px;
-  bottom: -28px;
-  width: 96px;
-  height: 96px;
-  border-radius: 50%;
-  border: 8px solid rgba(255, 255, 255, 0.18);
-}
-
-/* 用户卡 */
-.account {
-  position: relative;
-  margin-top: -14px;
-  padding: 12px 14px;
-  background: #fff;
-  border-radius: 14px;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
-}
-
-.account__top {
+.home-brand {
   display: flex;
   align-items: center;
-  gap: 10px;
-}
-
-.account__avatar {
-  width: 40px;
-  height: 40px;
-  flex: 0 0 40px;
-  border-radius: 50%;
-  background: var(--brand-green-soft);
-  color: #2f7a2c;
-  font-size: 16px;
-  font-weight: 600;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.account__info {
-  flex: 1 1 0;
-  min-width: 0;
-}
-
-.account__name-row {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.account__name {
-  font-size: 15px;
-  font-weight: 600;
-  color: var(--text-main);
-}
-
-.account__level {
-  padding: 1px 6px;
-  border-radius: 4px;
-  background: #f2f3f5;
-  color: #b0b5bd;
-  font-size: 10px;
-}
-
-.account__phone {
-  margin: 2px 0 0;
-  font-size: 11px;
-  color: #8a8f99;
-}
-
-.account__login {
-  padding: 5px 12px;
-  border: 1px solid var(--brand-green-deep);
-  border-radius: 999px;
-  background: #fff;
-  color: var(--brand-green-deep);
-  font-size: 12px;
-}
-
-.account__numbers {
-  display: flex;
-  gap: 16px;
-}
-
-.account__num {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 1px;
-}
-
-.account__num-value {
+  gap: 8px;
   font-size: 14px;
   font-weight: 700;
-  color: var(--text-main);
+  letter-spacing: 0.2px;
 }
 
-.account__num-label {
-  font-size: 10px;
-  color: #8a8f99;
-}
-
-.account__growth {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-top: 10px;
-}
-
-.account__growth-bar {
-  flex: 1 1 0;
-  height: 4px;
-  border-radius: 2px;
-  background: #eceff1;
-}
-
-.account__growth-text {
-  flex: 0 0 auto;
-  font-size: 10px;
-  color: #b0b5bd;
-}
-
-/* 模块宫格 */
-.modules {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 8px;
-  margin-top: 12px;
-}
-
-.module-ai {
-  grid-row: span 2;
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  padding: 12px;
-  border: none;
-  border-radius: 14px;
-  background: linear-gradient(150deg, var(--brand-green-soft) 0%, var(--brand-green-soft) 100%);
-  text-align: left;
-  overflow: hidden;
-}
-
-.module-ai__badge {
-  font-size: 13px;
-  font-weight: 700;
-  color: #1f5314;
-}
-
-.module-ai__figure {
-  align-self: center;
-  font-size: 46px;
-  color: rgba(47, 122, 44, 0.35);
-}
-
-.module-ai__foot {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-
-.module-ai__sub {
-  font-size: 12px;
-  color: #3f8f3f;
-}
-
-.module-ai__go {
-  padding: 4px 12px;
-  border-radius: 999px;
-  background: var(--brand-green-deep);
-  color: #fff;
-  font-size: 12px;
-  font-weight: 700;
-}
-
-.module-col {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.module-sm {
-  position: relative;
-  flex: 1 1 0;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 10px;
-  border: none;
-  border-radius: 14px;
-  background: #fafbfa;
-  text-align: left;
-  opacity: 0.55;
-}
-
-.module-sm__title {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--text-main);
-}
-
-.module-sm__sub {
-  font-size: 10px;
-  color: #8a8f99;
-}
-
-.module-sm__icon {
-  position: absolute;
-  right: 8px;
-  bottom: 8px;
-  font-size: 22px;
-  color: #b8d8a8;
-}
-
-.module-wide {
-  grid-column: span 2;
-  position: relative;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 12px;
-  border: none;
-  border-radius: 14px;
-  background: #fafbfa;
-  text-align: left;
-  opacity: 0.55;
-}
-
-.module-wide__title {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--text-main);
-}
-
-.module-wide__sub {
-  font-size: 10px;
-  color: #8a8f99;
-}
-
-.module-wide__icon {
-  margin-left: auto;
-  font-size: 22px;
-  color: #b8d8a8;
-}
-
-/* 四个彩色圆底入口 */
-.quick {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 4px;
-  margin-top: 12px;
-  padding: 14px 6px;
-  background: #fff;
-  border-radius: 14px;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
-}
-
-.quick__item {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 6px;
-  border: none;
-  background: transparent;
-}
-
-.quick__icon {
-  width: 40px;
-  height: 40px;
-  border-radius: 50%;
+.brand-mark {
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  background: var(--primary);
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 20px;
+  color: #fff;
+  flex: 0 0 26px;
 }
 
-.quick__icon--gold {
-  background: var(--price-orange-soft);
-  color: #e0a11a;
+.brand-mark svg {
+  width: 15px;
+  height: 15px;
 }
 
-.quick__icon--orange {
-  background: var(--price-orange-soft);
-  color: #ef8b2c;
-}
-
-.quick__icon--green {
-  background: var(--brand-green-soft);
-  color: var(--brand-green);
-}
-
-.quick__icon--blue {
-  background: #e6f3ff;
-  color: #2f8fe0;
-}
-
-.quick__label {
-  font-size: 11px;
-  color: #6b7280;
-}
-
-/* 最近预约 */
-.recent {
-  margin-top: 16px;
-}
-
-.recent__head {
+.home-ava {
+  margin-left: auto;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(255, 255, 255, 0.08);
+  color: #fff;
+  font-size: 14px;
+  font-weight: 700;
   display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  margin-bottom: 10px;
-}
-
-.recent__title {
-  margin: 0;
-  font-size: 16px;
-  font-weight: 600;
-  color: var(--text-main);
-}
-
-.recent__more {
+  align-items: center;
+  justify-content: center;
   padding: 0;
-  border: none;
-  background: transparent;
-  color: #8a8f99;
-  font-size: 11px;
 }
 
-.panel {
-  padding: 14px;
-  background: #fff;
-  border-radius: 14px;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
+.home-greet {
+  margin: 24px 0 0;
+  font-size: 14px;
+  color: rgba(255, 255, 255, 0.74);
+  max-width: 75%;
+  word-break: break-all;
 }
 
-.panel--booking {
-  cursor: pointer;
+.home-title {
+  margin: 6px 0 0;
+  font-size: 28px;
+  font-weight: 800;
+  letter-spacing: 1px;
+  line-height: 1.25;
+  color: #fff;
 }
 
-.panel__row {
+.title-dot {
+  color: var(--accent);
+}
+
+.home-search {
   display: flex;
   align-items: center;
   gap: 8px;
+  width: 100%;
+  height: 52px;
+  margin-top: 18px;
+  padding: 0 4px 0 14px;
+  border-radius: 16px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.08);
+  color: rgba(255, 255, 255, 0.8);
+  font-size: 14px;
+  text-align: left;
+  box-sizing: border-box;
 }
 
-.panel__store {
-  flex: 1 1 0;
+.home-search svg {
+  width: 17px;
+  height: 17px;
+  flex: 0 0 17px;
+}
+
+.home-search__placeholder {
+  flex: 1 1 auto;
   min-width: 0;
-  font-size: 15px;
-  font-weight: 600;
-  color: var(--text-main);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.panel__room {
-  margin: 6px 0 0;
-  font-size: 13px;
-  color: #4b5563;
-}
-
-.panel__time {
-  margin: 3px 0 0;
-  font-size: 11px;
-  color: #8a8f99;
-}
-
-.panel--guide {
-  padding: 24px 14px 20px;
-  text-align: center;
-}
-
-.panel__guide-icon {
+.home-search__btn {
+  margin-left: auto;
+  height: 44px;
+  padding: 0 14px;
+  border-radius: 12px;
+  background: var(--primary);
+  color: #fff;
+  font-size: 14px;
+  font-weight: 700;
   display: inline-flex;
   align-items: center;
-  justify-content: center;
-  width: 48px;
-  height: 48px;
-  margin-bottom: 12px;
-  border-radius: 50%;
-  background: var(--brand-green-soft);
-  color: #2f7a2c;
-  font-size: 22px;
+  flex: 0 0 auto;
 }
 
-.panel__guide-title {
+.home-eq {
+  position: absolute;
+  right: 20px;
+  top: calc(72px + env(safe-area-inset-top));
+  display: flex;
+  align-items: flex-end;
+  gap: 5px;
+  height: 62px;
+  pointer-events: none;
+}
+
+.home-eq i {
+  width: 5px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.home-eq i:nth-child(1) { height: 22px; }
+.home-eq i:nth-child(2) { height: 44px; background: var(--primary); }
+.home-eq i:nth-child(3) { height: 30px; }
+.home-eq i:nth-child(4) { height: 58px; background: var(--accent); }
+.home-eq i:nth-child(5) { height: 36px; background: rgba(255, 255, 255, 0.22); }
+
+.home-body {
+  padding: 14px 16px 8px;
+}
+
+.ai-card {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px;
+  border-radius: 20px;
+  border: 1px solid var(--line);
+  background: #fff;
+  text-align: left;
+  font-family: inherit;
+}
+
+.ai-card__ico {
+  width: 46px;
+  height: 46px;
+  flex: 0 0 46px;
+  border-radius: 15px;
+  background: var(--ink);
+  color: #fff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+}
+
+.ai-card__ico svg {
+  width: 22px;
+  height: 22px;
+}
+
+.ai-card__ico::after {
+  content: '';
+  position: absolute;
+  right: -2px;
+  top: -2px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--accent);
+  border: 2px solid #fff;
+  box-sizing: border-box;
+}
+
+.ai-card__txt {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.ai-card__txt b {
+  font-size: 16px;
+  font-weight: 800;
+  color: var(--t1);
+}
+
+.ai-card__txt em {
+  font-style: normal;
+  font-size: 12px;
+  color: var(--t3);
+  line-height: 1.45;
+}
+
+.ai-card__go {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: var(--primary-soft);
+  color: var(--primary);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 34px;
+}
+
+.ai-card__go svg {
+  width: 16px;
+  height: 16px;
+}
+
+.home-sec {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 18px 2px 10px;
+}
+
+.home-sec h2 {
   margin: 0;
+  font-size: 17px;
+  font-weight: 800;
+  color: var(--t1);
+}
+
+.home-sec button {
+  border: 0;
+  background: transparent;
+  font-size: 13px;
+  color: var(--t3);
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  min-height: 44px;
+  padding: 0 0 0 10px;
+}
+
+.home-sec button svg {
+  width: 14px;
+  height: 14px;
+}
+
+.recent-card {
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  padding: 16px;
+  cursor: pointer;
+}
+
+.recent-card__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.recent-card__date {
+  font-family: var(--num);
   font-size: 14px;
   font-weight: 600;
-  color: var(--text-main);
+  color: var(--t2);
 }
 
-.panel__guide-sub {
-  margin: 5px 0 0;
-  font-size: 11px;
-  color: #8a8f99;
+.recent-card__name {
+  margin-top: 10px;
+  font-size: 17px;
+  font-weight: 800;
+  color: var(--t1);
+  word-break: break-word;
 }
 
-.panel__cta {
-  margin-top: 12px;
-  min-height: 36px;
-  padding: 0 22px;
-  border: none;
-  border-radius: 999px;
-  background: var(--brand-green-deep);
-  color: #fff;
-  font-size: 13px;
-  font-weight: 600;
-}
-
-/* 邀请卡 */
-.invite {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin-top: 12px;
-  padding: 12px 14px;
-  border-radius: 14px;
-  background: linear-gradient(100deg, var(--brand-green-soft) 0%, #ffffff 70%);
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
-  opacity: 0.72;
-}
-
-.invite__figure {
-  width: 44px;
-  height: 44px;
-  flex: 0 0 44px;
-  border-radius: 12px;
-  background: var(--brand-green-soft);
-  color: var(--brand-green);
-  font-size: 22px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.invite__text {
-  flex: 1 1 0;
-  min-width: 0;
-}
-
-.invite__title {
-  margin: 0;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--text-main);
-}
-
-.invite__sub {
-  margin: 2px 0 0;
-  font-size: 10px;
-  color: #8a8f99;
-}
-
-.invite__btn {
-  flex: 0 0 auto;
-  padding: 5px 12px;
-  border: 1px solid #a8ef86;
-  border-radius: 999px;
-  background: #fff;
-  color: #3f8f3f;
+.recent-card__meta {
+  margin-top: 3px;
   font-size: 12px;
+  color: var(--t3);
 }
 
-/* 品牌活动 */
-.activity {
-  margin-top: 16px;
-}
-
-.activity__head {
+.recent-card__foot {
   display: flex;
-  align-items: baseline;
   justify-content: space-between;
-  margin-bottom: 8px;
-}
-
-.activity__title {
-  margin: 0;
-  font-size: 16px;
-  font-weight: 600;
-  color: var(--text-main);
-}
-
-.activity__more {
-  font-size: 11px;
-  color: #8a8f99;
-}
-
-.activity__banner {
-  height: 88px;
-  border-radius: 12px;
-  background: linear-gradient(120deg, #d9f2c8 0%, #a8ef86 100%);
-  display: flex;
   align-items: center;
-  justify-content: center;
-  opacity: 0.72;
+  gap: 8px;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px dashed var(--line-2);
+  font-size: 12px;
+  color: var(--t3);
 }
 
-.activity__banner-text {
+.recent-card__foot .go {
+  color: var(--primary);
+  font-weight: 700;
   font-size: 13px;
-  font-weight: 600;
-  color: #2f7a2c;
+  flex: 0 0 auto;
+}
+
+.skel-card {
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  padding: 16px;
+}
+
+.skel-line {
+  height: 11px;
+}
+
+.skel-line.w40 { width: 40%; height: 14px; }
+.skel-line.w80 { width: 80%; }
+.skel-line.w55 { width: 55%; margin-top: 12px; }
+.skel-line.tall { margin-top: 12px; }
+
+.guide .k-btn + .k-btn {
+  margin-left: 8px;
 }
 </style>

@@ -19,6 +19,7 @@ const route = useRoute()
 const router = useRouter()
 const auth = useAuthStore()
 
+const brandTitle = import.meta.env.VITE_APP_TITLE || 'KTV 预约'
 const mode = ref<'login' | 'register'>('login')
 const phone = ref('')
 const password = ref('')
@@ -106,230 +107,343 @@ async function onSubmit(): Promise<void> {
 </script>
 
 <template>
-  <div class="login">
-    <button
-      type="button"
-      class="login__back"
-      aria-label="返回"
-      @click="router.back()"
-    >
-      <van-icon name="arrow-left" />
-    </button>
-
-    <header class="brand">
-      <div class="brand__logo">
-        <van-icon name="music-o" />
+  <div class="login-page">
+    <header class="login-hero">
+      <button
+        type="button"
+        class="k-iconbtn login-back"
+        aria-label="返回"
+        @click="router.back()"
+      >
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 5 8 12l6.5 7" /></svg>
+      </button>
+      <div class="brand-tile" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13" /><circle cx="6" cy="18" r="3" /><circle cx="18" cy="16" r="3" /></svg>
       </div>
-      <h1 class="brand__title">
-        KTV 智能预约
-      </h1>
-      <p class="brand__sub">
-        登录后可预定包厢、查看预约与订单
-      </p>
+      <h1>{{ brandTitle }}</h1>
+      <p>登录后可预定包厢、查看预约与订单</p>
+      <div class="eq" aria-hidden="true"><i /><i /><i /><i /><i /><i /></div>
     </header>
 
-    <nav class="tabs">
-      <button
-        type="button"
-        class="tabs__item"
-        :class="{ 'tabs__item--active': mode === 'login' }"
-        @click="switchMode('login')"
-      >
-        登录
-      </button>
-      <button
-        type="button"
-        class="tabs__item"
-        :class="{ 'tabs__item--active': mode === 'register' }"
-        @click="switchMode('register')"
-      >
-        注册
-      </button>
-    </nav>
+    <section class="login-sheet">
+      <div class="k-seg" role="tablist" aria-label="登录方式">
+        <button
+          type="button"
+          role="tab"
+          :aria-selected="mode === 'login'"
+          :class="{ 'is-active': mode === 'login' }"
+          :disabled="submitting"
+          @click="switchMode('login')"
+        >
+          登录
+        </button>
+        <button
+          type="button"
+          role="tab"
+          :aria-selected="mode === 'register'"
+          :class="{ 'is-active': mode === 'register' }"
+          :disabled="submitting"
+          @click="switchMode('register')"
+        >
+          注册
+        </button>
+      </div>
 
-    <div class="form">
-      <van-field
-        v-model="phone"
-        type="tel"
-        label="手机号"
-        placeholder="请输入 11 位手机号"
-        maxlength="11"
-      />
-      <van-field
-        v-model="password"
-        type="password"
-        label="密码"
-        placeholder="6–32 位密码"
-      />
-      <van-field
+      <div class="k-field">
+        <label for="loginPhone">手机号</label>
+        <input
+          id="loginPhone"
+          v-model="phone"
+          type="tel"
+          inputmode="numeric"
+          maxlength="11"
+          placeholder="请输入 11 位手机号"
+          autocomplete="tel"
+        >
+      </div>
+
+      <div class="k-field">
+        <label for="loginPwd">密码</label>
+        <input
+          id="loginPwd"
+          v-model="password"
+          type="password"
+          placeholder="6–32 位密码"
+          autocomplete="current-password"
+        >
+      </div>
+
+      <div
         v-if="mode === 'register'"
-        v-model="nickname"
-        label="昵称"
-        placeholder="选填，不填按手机尾号生成"
-        maxlength="16"
-      />
+        class="k-field"
+      >
+        <label for="loginNick">昵称 <em>选填</em></label>
+        <input
+          id="loginNick"
+          v-model="nickname"
+          type="text"
+          maxlength="16"
+          placeholder="不填则按手机尾号生成"
+          autocomplete="nickname"
+        >
+      </div>
 
       <p
         v-if="formError"
-        class="form__error"
+        class="login-err"
+        role="alert"
       >
         {{ formError }}
       </p>
 
-      <van-checkbox
-        v-model="agreed"
-        shape="square"
-        icon-size="16px"
-        class="form__terms"
-      >
-        我已阅读并同意《服务条款》
-      </van-checkbox>
+      <label class="k-agree form-terms">
+        <input
+          v-model="agreed"
+          type="checkbox"
+        >
+        <span class="box" aria-hidden="true" />
+        <span>我已阅读并同意《服务条款》</span>
+      </label>
 
       <button
         type="button"
-        class="form__submit"
+        class="k-btn k-btn--primary k-btn--block login-submit"
         :disabled="!canSubmit"
         @click="onSubmit"
       >
+        <span
+          v-if="submitting"
+          class="spinner"
+        />
         {{ submitting ? '处理中…' : submitText }}
       </button>
-    </div>
+    </section>
   </div>
 </template>
 
 <style scoped>
-.login {
+.login-page {
   min-height: 100vh;
-  /* 内容区从视口 ~19% 起，既不顶边也不过分下沉 */
-  padding: 19vh 16px 32px;
-  box-sizing: border-box;
-  background: #fff;
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  background: var(--ink);
 }
 
-.login__back {
-  position: absolute;
-  top: 14px;
-  left: 12px;
-  width: 36px;
-  height: 36px;
-  border: none;
-  background: transparent;
-  color: var(--text-main);
-  font-size: 18px;
-}
-
-.brand {
-  text-align: center;
-  /* 与表单之间的呼吸空间，规格要求 ≥32px */
-  margin-bottom: 40px;
-}
-
-.brand__logo {
-  width: 56px;
-  height: 56px;
-  margin: 0 auto 16px;
-  border-radius: 18px;
-  background: linear-gradient(135deg, var(--brand-green) 0%, var(--brand-green) 100%);
+.login-hero {
+  position: relative;
+  flex: 0 0 auto;
+  padding: calc(58px + env(safe-area-inset-top)) 24px 38px;
   color: #fff;
-  font-size: 26px;
+  overflow: hidden;
+  box-sizing: border-box;
+}
+
+.login-back {
+  position: absolute;
+  top: calc(10px + env(safe-area-inset-top));
+  left: 8px;
+  color: #fff;
+}
+
+.login-back:active {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.brand-tile {
+  width: 54px;
+  height: 54px;
+  border-radius: 18px;
+  background: var(--primary);
   display: flex;
   align-items: center;
   justify-content: center;
-}
-
-.brand__title {
-  margin: 0;
-  font-size: 22px;
-  font-weight: 600;
-  color: var(--text-main);
-}
-
-.brand__sub {
-  margin: 8px 0 0;
-  font-size: 12px;
-  color: #8a8f99;
-}
-
-.tabs {
-  display: flex;
-  justify-content: center;
-  gap: 56px;
-  margin-bottom: 24px;
-}
-
-.tabs__item {
-  position: relative;
-  padding: 6px 2px 10px;
-  border: none;
-  background: transparent;
-  font-size: 16px;
-  color: #8a8f99;
-}
-
-.tabs__item--active {
-  color: var(--text-main);
-  font-weight: 600;
-}
-
-.tabs__item--active::after {
-  content: '';
-  position: absolute;
-  left: 50%;
-  bottom: 0;
-  width: 24px;
-  height: 2px;
-  border-radius: 1px;
-  background: var(--brand-green-deep);
-  transform: translateX(-50%);
-}
-
-.form {
-  display: flex;
-  flex-direction: column;
-  gap: 20px;
-  width: 100%;
-}
-
-.form :deep(.van-cell) {
-  padding: 12px 0;
-  border-bottom: 1px solid #f0f2f5;
-  background: transparent;
-}
-
-.form :deep(.van-cell::after) {
-  display: none;
-}
-
-.form :deep(.van-field__label) {
-  width: 64px;
-  font-size: 14px;
-  color: #4b5563;
-}
-
-.form__error {
-  margin: 0;
-  color: #d93026;
-  font-size: 12px;
-}
-
-.form__terms {
-  font-size: 12px;
-  color: #6b7280;
-}
-
-.form__submit {
-  width: 100%;
-  min-height: 46px;
-  border: none;
-  border-radius: 23px;
-  background: var(--brand-green-deep);
   color: #fff;
-  font-size: 16px;
-  font-weight: 600;
 }
 
-.form__submit:disabled {
-  background: #d7dcd6;
-  color: #ffffff;
+.brand-tile svg {
+  width: 28px;
+  height: 28px;
+}
+
+.login-hero h1 {
+  margin: 18px 0 0;
+  font-size: 28px;
+  font-weight: 800;
+  letter-spacing: 1px;
+  color: #fff;
+}
+
+.login-hero p {
+  margin: 8px 0 0;
+  font-size: 14px;
+  color: rgba(255, 255, 255, 0.74);
+}
+
+.eq {
+  position: absolute;
+  right: 20px;
+  top: calc(82px + env(safe-area-inset-top));
+  display: flex;
+  gap: 5px;
+  align-items: flex-end;
+  height: 92px;
+  pointer-events: none;
+}
+
+.eq i {
+  width: 6px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.eq i:nth-child(1) { height: 34px; }
+.eq i:nth-child(2) { height: 64px; background: var(--primary); }
+.eq i:nth-child(3) { height: 46px; }
+.eq i:nth-child(4) { height: 88px; background: var(--accent); }
+.eq i:nth-child(5) { height: 26px; }
+.eq i:nth-child(6) { height: 52px; background: rgba(255, 255, 255, 0.28); }
+
+.login-sheet {
+  flex: 1 1 auto;
+  background: #fff;
+  border-radius: 28px 28px 0 0;
+  padding: 22px 24px 28px;
+}
+
+.k-seg {
+  display: flex;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 4px;
+  gap: 4px;
+}
+
+.k-seg button {
+  flex: 1;
+  height: 40px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  font-size: 14px;
+  font-weight: 600;
+  font-family: inherit;
+  color: var(--t3);
+}
+
+.k-seg button.is-active {
+  background: var(--ink);
+  color: #fff;
+  font-weight: 700;
+}
+
+.k-seg button:disabled {
+  opacity: 0.7;
+}
+
+.k-field {
+  margin-top: 16px;
+}
+
+.k-field label {
+  display: flex;
+  justify-content: space-between;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--t2);
+  margin-bottom: 6px;
+}
+
+.k-field label em {
+  font-style: normal;
+  font-weight: 500;
+  color: var(--t4);
+}
+
+.k-field input {
+  width: 100%;
+  height: 50px;
+  border-radius: 14px;
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+  padding: 0 14px;
+  font-size: 15px;
+  color: var(--t1);
+  outline: none;
+  font-family: inherit;
+  box-sizing: border-box;
+}
+
+.k-field input:focus {
+  border-color: var(--primary);
+  background: #fff;
+  box-shadow: 0 0 0 3px var(--primary-soft);
+}
+
+.k-field input::placeholder {
+  color: var(--t4);
+}
+
+.login-err {
+  margin: 12px 0 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--danger);
+}
+
+.k-agree {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+  min-height: 44px;
+  font-size: 13px;
+  color: var(--t2);
+  cursor: pointer;
+  position: relative;
+}
+
+.k-agree input {
+  position: absolute;
+  opacity: 0;
+  width: 0;
+  height: 0;
+}
+
+.k-agree .box {
+  width: 18px;
+  height: 18px;
+  border-radius: 6px;
+  border: 1.5px solid var(--line-2);
+  background: #fff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 18px;
+  box-sizing: border-box;
+}
+
+.k-agree .box::after {
+  content: '';
+  width: 9px;
+  height: 5px;
+  border-left: 2px solid #fff;
+  border-bottom: 2px solid #fff;
+  transform: rotate(-45deg) translateY(-1px);
+  opacity: 0;
+}
+
+.k-agree input:checked + .box {
+  background: var(--primary);
+  border-color: var(--primary);
+}
+
+.k-agree input:checked + .box::after {
+  opacity: 1;
+}
+
+.login-submit {
+  margin-top: 10px;
 }
 </style>
