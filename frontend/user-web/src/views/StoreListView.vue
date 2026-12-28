@@ -1,23 +1,33 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import type { LocationQueryRaw } from 'vue-router'
 import { showToast } from 'vant'
 import PageState from '@/components/PageState.vue'
 import storeThumb from '@/assets/images/store-thumb.jpg'
 import aiEntry from '@/assets/images/ai-entry.png'
-import { listStores } from '@/api/store'
+import { listStores, listStoreRegions } from '@/api/store'
 import { getErrorMessage } from '@/utils/request'
 import { formatHm } from '@/utils/format'
-import type { StoreVO } from '@/types/store'
+import type { StoreRegionVO, StoreVO } from '@/types/store'
 
 /**
- * 门店列表（原型 02 + user-web-spec §3.3，2026-11-30 验收后修订）
- * - 整张卡片可点进详情（图片/名称/地址/空白处都生效），卡片内不再放二级链接
- * - 导航 / 电话 / 前往预定 三个按钮各自独立，click.stop 防止连带跳转
- * - 无数据的字段（标签、距离、X 分钟前有人预定）直接隐藏，不占位
+ * 门店列表（Night Signal）：
+ * - URL keyword 与搜索框双向同步（无循环请求）；城市/区县筛选来自 GET /stores/regions?status=OPEN
+ * - 仅在点击「距离排序」时请求定位；开启后拉全量匹配门店本地 Haversine 排序、本地分片加载更多
+ * - 整张卡片可点进详情；导航 / 电话 / 前往预订 各自独立，click.stop 防连带跳转
  */
 const PAGE_SIZE = 5
+const DISTANCE_FETCH_SIZE = 100
+const DISTANCE_MAX_ITEMS = 500
+const GEO_TIMEOUT_MS = 8000
 
+interface UserCoord {
+  lat: number
+  lng: number
+}
+
+const route = useRoute()
 const router = useRouter()
 const keyword = ref('')
 const appliedKeyword = ref('')
@@ -30,16 +40,97 @@ const loadingMore = ref(false)
 const finished = ref(false)
 const errorMessage = ref('')
 
+// 区域筛选：未选城市时区县下拉固定置灰（选项为选中城市下的去重区县）
+const regions = ref<StoreRegionVO[]>([])
+const regionsLoading = ref(false)
+const regionsError = ref(false)
+const selectedCity = ref('')
+const selectedDistrict = ref('')
+
+// 距离排序（坐标仅保存在内存 ref，不持久化）
+const distanceSortOn = ref(false)
+const locating = ref(false)
+const distanceTip = ref('')
+const userCoord = ref<UserCoord | null>(null)
+const distanceKmMap = ref<Record<string, number>>({})
+const distanceAll = ref<StoreVO[]>([])
+
+/** 请求序号守卫：筛选/关键词/开关快速变化时，丢弃晚到的旧响应 */
+let listSeq = 0
+let unmounted = false
+
 const isEmpty = computed(
   () => !loading.value && errorMessage.value === '' && stores.value.length === 0,
 )
+
+const cityOptions = computed(() => {
+  const sorted = [...regions.value].sort(
+    (a, b) =>
+      (a.province || '').localeCompare(b.province || '', 'zh-CN') ||
+      (a.city || '').localeCompare(b.city || '', 'zh-CN'),
+  )
+  const seen = new Set<string>()
+  const result: Array<{ province: string; city: string }> = []
+  for (const item of sorted) {
+    if (!item.city || seen.has(item.city)) {
+      continue
+    }
+    seen.add(item.city)
+    result.push({ province: item.province || '', city: item.city })
+  }
+  return result
+})
+
+const districtOptions = computed(() => {
+  if (!selectedCity.value) {
+    return []
+  }
+  const set = new Set<string>()
+  for (const item of regions.value) {
+    if (item.city === selectedCity.value && item.district) {
+      set.add(item.district)
+    }
+  }
+  return Array.from(set).sort((a, b) => a.localeCompare(b, 'zh-CN'))
+})
+
+const hasActiveFilter = computed(
+  () => Boolean(appliedKeyword.value || selectedCity.value || selectedDistrict.value),
+)
+
+function readRouteKeyword(): string {
+  const raw = route.query.keyword
+  return typeof raw === 'string' ? raw.trim() : ''
+}
+
+function syncUrlKeyword(kw: string): void {
+  const currentRaw = typeof route.query.keyword === 'string' ? route.query.keyword : ''
+  if (currentRaw === kw) {
+    return
+  }
+  const nextQuery: LocationQueryRaw = { ...route.query }
+  if (kw) {
+    nextQuery.keyword = kw
+  } else {
+    delete nextQuery.keyword
+  }
+  void router.replace({ path: '/stores', query: nextQuery })
+}
+
+function currentFilters() {
+  return {
+    status: 'OPEN' as const,
+    keyword: appliedKeyword.value || undefined,
+    city: selectedCity.value || undefined,
+    district: selectedDistrict.value || undefined,
+  }
+}
 
 async function fetchPage(next: number): Promise<void> {
   const result = await listStores({
     page: next,
     size: PAGE_SIZE,
-    status: 'OPEN',
-    keyword: appliedKeyword.value || undefined,
+    ...currentFilters(),
   })
   stores.value = next === 1 ? result.records : [...stores.value, ...result.records]
   total.value = result.total
@@ -47,44 +138,305 @@ async function fetchPage(next: number): Promise<void> {
   finished.value = stores.value.length >= result.total
 }
 
-async function reload(): Promise<void> {
+function isValidCoord(lng: number, lat: number): boolean {
+  return Number.isFinite(lng) && Number.isFinite(lat) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180
+}
+
+/** Haversine 球面直线距离（km） */
+function haversineKm(aLat: number, aLng: number, bLat: number, bLng: number): number {
+  const toRad = (deg: number): number => (deg * Math.PI) / 180
+  const earthRadiusKm = 6371
+  const dLat = toRad(bLat - aLat)
+  const dLng = toRad(bLng - aLng)
+  const h =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRad(aLat)) * Math.cos(toRad(bLat)) * Math.sin(dLng / 2) ** 2
+  return 2 * earthRadiusKm * Math.asin(Math.min(1, Math.sqrt(h)))
+}
+
+function sortByDistance(
+  list: StoreVO[],
+  coord: UserCoord,
+): { sorted: StoreVO[]; kmMap: Record<string, number> } {
+  const kmMap: Record<string, number> = {}
+  const decorated = list.map((item, index) => {
+    let km: number | null = null
+    const lng = item.longitude
+    const lat = item.latitude
+    if (typeof lng === 'number' && typeof lat === 'number' && isValidCoord(lng, lat)) {
+      km = haversineKm(coord.lat, coord.lng, lat, lng)
+      kmMap[item.id] = km
+    }
+    return { item, index, km }
+  })
+  decorated.sort((a, b) => {
+    if (a.km !== null && b.km !== null) {
+      return a.km - b.km || a.index - b.index
+    }
+    if (a.km !== null) return -1
+    if (b.km !== null) return 1
+    return a.index - b.index
+  })
+  return { sorted: decorated.map((d) => d.item), kmMap }
+}
+
+/** 开启距离排序时按当前筛选分页拉全量（100/页，上限 500 条），本地排序后按 PAGE_SIZE 分片 */
+async function loadAllAndSortByDistance(seq: number): Promise<void> {
+  const coord = userCoord.value
+  if (!coord) {
+    distanceSortOn.value = false
+    await reloadNormal(seq)
+    return
+  }
+  loading.value = true
+  errorMessage.value = ''
+  finished.value = false
+  try {
+    const first = await listStores({ page: 1, size: DISTANCE_FETCH_SIZE, ...currentFilters() })
+    if (seq !== listSeq || unmounted) return
+    let all = [...first.records]
+    const expectedTotal = first.total
+    let partialFailed = false
+
+    while (all.length < expectedTotal && all.length < DISTANCE_MAX_ITEMS) {
+      const nextPage = Math.floor(all.length / DISTANCE_FETCH_SIZE) + 1
+      try {
+        const next = await listStores({
+          page: nextPage,
+          size: DISTANCE_FETCH_SIZE,
+          ...currentFilters(),
+        })
+        if (seq !== listSeq || unmounted) return
+        if (!next.records.length) break
+        all = [...all, ...next.records]
+      } catch {
+        partialFailed = true
+        break
+      }
+    }
+
+    const truncated = all.length > DISTANCE_MAX_ITEMS
+    if (truncated) {
+      all = all.slice(0, DISTANCE_MAX_ITEMS)
+    }
+    const { sorted, kmMap } = sortByDistance(all, coord)
+    distanceAll.value = sorted
+    distanceKmMap.value = kmMap
+    stores.value = sorted.slice(0, PAGE_SIZE)
+    total.value = sorted.length
+    page.value = 1
+    finished.value = stores.value.length >= sorted.length
+
+    if (partialFailed) {
+      distanceTip.value = '部分门店未拉到，已按已加载门店距离排序'
+      showToast(distanceTip.value)
+    } else if (truncated || (sorted.length >= DISTANCE_MAX_ITEMS && expectedTotal > DISTANCE_MAX_ITEMS)) {
+      distanceTip.value = `门店较多，仅对前 ${DISTANCE_MAX_ITEMS} 家按距离排序`
+      showToast(distanceTip.value)
+    } else {
+      distanceTip.value = ''
+    }
+  } catch (error) {
+    if (seq !== listSeq || unmounted) return
+    // 首页拉取失败：降级回后端默认分页，不阻塞列表
+    distanceSortOn.value = false
+    userCoord.value = null
+    distanceKmMap.value = {}
+    distanceTip.value = '距离排序加载失败，已恢复默认排序'
+    showToast(distanceTip.value)
+    await reloadNormal(seq, error)
+  } finally {
+    if (seq === listSeq && !unmounted) {
+      loading.value = false
+    }
+  }
+}
+
+async function reloadNormal(seq: number, fallbackCause?: unknown): Promise<void> {
   loading.value = true
   errorMessage.value = ''
   finished.value = false
   try {
     await fetchPage(1)
   } catch (error) {
+    if (seq !== listSeq || unmounted) return
     stores.value = []
-    errorMessage.value = getErrorMessage(error)
+    total.value = 0
+    errorMessage.value = getErrorMessage(error ?? fallbackCause)
   } finally {
-    loading.value = false
+    if (seq === listSeq && !unmounted) {
+      loading.value = false
+    }
   }
 }
 
+async function refreshList(): Promise<void> {
+  const seq = ++listSeq
+  loadingMore.value = false
+  if (distanceSortOn.value) {
+    await loadAllAndSortByDistance(seq)
+  } else {
+    await reloadNormal(seq)
+  }
+}
+
+async function reload(): Promise<void> {
+  await refreshList()
+}
+
 async function loadMore(): Promise<void> {
-  if (finished.value) {
+  // 注意：van-list 触发 @load 前已通过 v-model:loading 将 loadingMore 置 true，这里不能再拿它做守卫
+  if (finished.value || loading.value) {
+    loadingMore.value = false
     return
   }
+  if (distanceSortOn.value) {
+    // 距离排序模式：本地已排好序的全量列表分片，不再请求后端分页
+    const nextPage = page.value + 1
+    stores.value = distanceAll.value.slice(0, nextPage * PAGE_SIZE)
+    page.value = nextPage
+    finished.value = stores.value.length >= distanceAll.value.length
+    loadingMore.value = false
+    return
+  }
+  const seq = listSeq
   loadingMore.value = true
   try {
     await fetchPage(page.value + 1)
   } catch (error) {
-    showToast(getErrorMessage(error))
+    if (seq === listSeq) {
+      showToast(getErrorMessage(error))
+    }
   } finally {
     loadingMore.value = false
   }
 }
 
+async function loadRegions(): Promise<void> {
+  regionsLoading.value = true
+  regionsError.value = false
+  try {
+    regions.value = await listStoreRegions('OPEN')
+  } catch {
+    regionsError.value = true
+    regions.value = []
+  } finally {
+    regionsLoading.value = false
+  }
+}
+
+function onCityChange(): void {
+  selectedDistrict.value = ''
+  void refreshList()
+}
+
+function onFilterChange(): void {
+  void refreshList()
+}
+
 function onSearch(): void {
-  appliedKeyword.value = keyword.value.trim()
-  void reload()
+  const kw = keyword.value.trim()
+  keyword.value = kw
+  appliedKeyword.value = kw
+  syncUrlKeyword(kw)
+  void refreshList()
 }
 
 function clearSearch(): void {
   keyword.value = ''
   appliedKeyword.value = ''
-  void reload()
+  syncUrlKeyword('')
+  void refreshList()
 }
+
+function resetFilters(): void {
+  keyword.value = ''
+  appliedKeyword.value = ''
+  selectedCity.value = ''
+  selectedDistrict.value = ''
+  syncUrlKeyword('')
+  void refreshList()
+}
+
+function requestPosition(): Promise<GeolocationPosition> {
+  return new Promise((resolve, reject) => {
+    navigator.geolocation.getCurrentPosition(resolve, reject, {
+      enableHighAccuracy: false,
+      timeout: GEO_TIMEOUT_MS,
+      maximumAge: 60_000,
+    })
+  })
+}
+
+async function onToggleDistance(): Promise<void> {
+  if (locating.value) {
+    return
+  }
+  if (distanceSortOn.value) {
+    distanceSortOn.value = false
+    userCoord.value = null
+    distanceKmMap.value = {}
+    distanceAll.value = []
+    distanceTip.value = ''
+    await refreshList()
+    return
+  }
+
+  if (typeof navigator === 'undefined' || !navigator.geolocation) {
+    distanceSortOn.value = false
+    distanceTip.value = '当前浏览器不支持定位，已按默认顺序展示'
+    showToast(distanceTip.value)
+    return
+  }
+
+  locating.value = true
+  distanceTip.value = ''
+  try {
+    const pos = await requestPosition()
+    if (unmounted) return
+    const { latitude, longitude } = pos.coords
+    if (!isValidCoord(longitude, latitude)) {
+      throw new Error('invalid coordinate')
+    }
+    userCoord.value = { lat: latitude, lng: longitude }
+    distanceSortOn.value = true
+    await refreshList()
+  } catch (error) {
+    if (unmounted) return
+    distanceSortOn.value = false
+    userCoord.value = null
+    distanceKmMap.value = {}
+    const code = (error as GeolocationPositionError | undefined)?.code
+    const permDenied = code === 1
+    distanceTip.value = permDenied
+      ? '定位权限被拒绝，已按默认顺序展示'
+      : '定位失败，已按默认顺序展示'
+    showToast(distanceTip.value)
+  } finally {
+    locating.value = false
+  }
+}
+
+function storeDistanceText(store: StoreVO): string {
+  if (!distanceSortOn.value) return ''
+  const km = distanceKmMap.value[store.id]
+  return typeof km === 'number' ? `距我 ${km.toFixed(1)} km` : ''
+}
+
+// URL keyword 变化（首页再次搜索 / 前进后退）同步搜索；页面内搜索已提前写入 appliedKeyword，不会重复 reload
+watch(
+  () => route.query.keyword,
+  () => {
+    const kw = readRouteKeyword()
+    if (kw === appliedKeyword.value) {
+      keyword.value = kw
+      return
+    }
+    keyword.value = kw
+    appliedKeyword.value = kw
+    void refreshList()
+  },
+)
 
 function hoursRange(store: StoreVO): string {
   if (!store.openTime) {
@@ -136,7 +488,17 @@ function callStore(store: StoreVO): void {
 }
 
 onMounted(() => {
-  void reload()
+  const kw = readRouteKeyword()
+  keyword.value = kw
+  appliedKeyword.value = kw
+  // 只触发一次列表查询，避免 init 与 watch 重复 reload；区域筛选并行加载且不阻塞列表
+  void refreshList()
+  void loadRegions()
+})
+
+onBeforeUnmount(() => {
+  unmounted = true
+  listSeq += 1
 })
 </script>
 
@@ -144,22 +506,100 @@ onMounted(() => {
   <div class="ktv-page store-list-page">
     <header class="stores-head">
       <h1>门店</h1>
-      <p>{{ loading ? '正在加载门店…' : `共 ${total} 家营业门店` }}</p>
       <div class="stores-search">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="6.5" /><path d="m16 16 4.5 4.5" /></svg>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5" /><path d="m16 16 4.5 4.5" /></svg>
         <input
           v-model="keyword"
           type="search"
           placeholder="搜索门店名称或地址"
           autocomplete="off"
+          aria-label="搜索门店名称或地址"
           @keyup.enter="onSearch"
         >
+        <button
+          v-if="keyword"
+          type="button"
+          class="stores-search__clear"
+          aria-label="清空搜索"
+          @click="clearSearch"
+        >
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg>
+        </button>
         <button
           type="button"
           @click="onSearch"
         >
           搜索
         </button>
+      </div>
+
+      <div class="filter-row">
+        <label class="filter-select-wrap">
+          <span class="sr-only">选择城市</span>
+          <select
+            v-model="selectedCity"
+            class="filter-select"
+            aria-label="选择城市"
+            :disabled="regionsLoading || regionsError"
+            @change="onCityChange"
+          >
+            <option value="">{{ regionsLoading ? '城市加载中…' : '全部城市' }}</option>
+            <option v-for="item in cityOptions" :key="item.city" :value="item.city">
+              {{ item.city }}
+            </option>
+          </select>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 10 5 5 5-5" /></svg>
+        </label>
+
+        <label class="filter-select-wrap">
+          <span class="sr-only">选择区县</span>
+          <select
+            v-model="selectedDistrict"
+            class="filter-select"
+            aria-label="选择区县"
+            :disabled="!selectedCity || regionsLoading || regionsError"
+            @change="onFilterChange"
+          >
+            <option value="">{{ selectedCity ? '全部区县' : '先选城市' }}</option>
+            <option v-for="d in districtOptions" :key="d" :value="d">
+              {{ d }}
+            </option>
+          </select>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 10 5 5 5-5" /></svg>
+        </label>
+
+        <button
+          v-if="hasActiveFilter"
+          type="button"
+          class="filter-clear"
+          @click="resetFilters"
+        >
+          清除
+        </button>
+      </div>
+
+      <div class="sort-row">
+        <button
+          type="button"
+          class="dist-toggle"
+          :class="{ 'is-active': distanceSortOn }"
+          :disabled="locating"
+          :aria-pressed="distanceSortOn"
+          @click="onToggleDistance"
+        >
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s6.5-5.2 6.5-10.5a6.5 6.5 0 1 0-13 0C5.5 15.8 12 21 12 21Z" /><circle cx="12" cy="10.4" r="2.2" /></svg>
+          <span>{{ locating ? '定位中…' : distanceSortOn ? '离我最近' : '距离排序' }}</span>
+          <span v-if="distanceSortOn && !locating" class="dist-dot" aria-hidden="true" />
+        </button>
+        <button
+          v-if="regionsError"
+          type="button"
+          class="regions-retry"
+          @click="loadRegions"
+        >
+          区域筛选加载失败 · 重试
+        </button>
+        <p v-if="distanceTip" class="distance-tip" role="status">{{ distanceTip }}</p>
       </div>
     </header>
 
@@ -173,12 +613,12 @@ onMounted(() => {
       >
         <template #empty-action>
           <button
-            v-if="appliedKeyword"
+            v-if="hasActiveFilter"
             type="button"
             class="k-btn k-btn--soft k-btn--sm"
-            @click="clearSearch"
+            @click="resetFilters"
           >
-            清空搜索
+            清空筛选条件
           </button>
         </template>
         <ul class="cards">
@@ -206,6 +646,7 @@ onMounted(() => {
                   <span>{{ store.district ? `${store.city}${store.district} · ` : `${store.city} · ` }}{{ store.address }}</span>
                 </p>
                 <div class="store-card__meta">
+                  <b v-if="storeDistanceText(store)" class="store-card__km">{{ storeDistanceText(store) }}</b>
                   <b v-if="hoursRange(store)">{{ hoursRange(store) }}</b>
                   <i v-if="hoursRange(store) && store.contactNumber" />
                   <span v-if="store.contactNumber">{{ store.contactNumber }}</span>
@@ -249,7 +690,6 @@ onMounted(() => {
           @load="loadMore"
         />
       </PageState>
-
     </main>
 
     <button
@@ -270,6 +710,15 @@ onMounted(() => {
   position: relative;
 }
 
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+}
+
 .stores-head {
   padding: calc(18px + env(safe-area-inset-top)) 16px 2px;
   box-sizing: border-box;
@@ -281,12 +730,6 @@ onMounted(() => {
   font-weight: 800;
   letter-spacing: 0.3px;
   color: var(--t1);
-}
-
-.stores-head p {
-  margin: 4px 0 0;
-  font-size: 12px;
-  color: var(--t3);
 }
 
 .stores-search {
@@ -324,6 +767,23 @@ onMounted(() => {
   color: var(--t4);
 }
 
+.stores-search button.stores-search__clear {
+  width: 36px;
+  height: 44px;
+  padding: 0;
+  background: transparent;
+  color: var(--t3);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 36px;
+}
+
+.stores-search .stores-search__clear svg {
+  width: 15px;
+  height: 15px;
+}
+
 .stores-search button {
   height: 44px;
   padding: 0 16px;
@@ -334,6 +794,139 @@ onMounted(() => {
   font-size: 14px;
   font-weight: 700;
   flex: 0 0 auto;
+}
+
+.filter-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.filter-select-wrap {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+  display: block;
+}
+
+.filter-select {
+  width: 100%;
+  height: 44px;
+  padding: 0 32px 0 12px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: #fff;
+  color: var(--t1);
+  font-size: 14px;
+  font-weight: 600;
+  font-family: inherit;
+  appearance: none;
+  -webkit-appearance: none;
+  outline: none;
+  box-sizing: border-box;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.filter-select:focus-visible {
+  border-color: var(--primary);
+}
+
+.filter-select:disabled {
+  background: var(--surface-2);
+  color: var(--t3);
+}
+
+.filter-select-wrap > svg {
+  position: absolute;
+  right: 10px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 16px;
+  height: 16px;
+  color: var(--t3);
+  pointer-events: none;
+}
+
+.filter-clear {
+  flex: 0 0 auto;
+  height: 44px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--primary-soft);
+  color: var(--primary-deep);
+  font-size: 13px;
+  font-weight: 700;
+  font-family: inherit;
+}
+
+.sort-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 10px;
+  margin-top: 10px;
+}
+
+.dist-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 40px;
+  padding: 0 13px;
+  border-radius: 999px;
+  border: 1px solid var(--line-2);
+  background: #fff;
+  color: var(--t2);
+  font-size: 13px;
+  font-weight: 600;
+  font-family: inherit;
+  flex: 0 0 auto;
+}
+
+.dist-toggle svg {
+  width: 15px;
+  height: 15px;
+}
+
+.dist-toggle.is-active {
+  border-color: var(--ink);
+  background: var(--ink);
+  color: #fff;
+}
+
+.dist-toggle:disabled {
+  opacity: 0.7;
+}
+
+.dist-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.regions-retry {
+  height: 36px;
+  padding: 0 10px;
+  border: 1px dashed #F0C2C7;
+  border-radius: 10px;
+  background: var(--danger-soft);
+  color: var(--danger);
+  font-size: 12px;
+  font-weight: 600;
+  font-family: inherit;
+}
+
+.distance-tip {
+  flex: 1 1 100%;
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--t3);
 }
 
 .stores-body {
@@ -434,6 +1027,19 @@ onMounted(() => {
 .store-card__meta b {
   font-weight: 600;
   color: var(--t2);
+}
+
+.store-card__meta .store-card__km {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 7px;
+  border-radius: 6px;
+  background: var(--primary-soft);
+  color: var(--primary-deep);
+  font-family: var(--font);
+  font-size: 12px;
+  font-weight: 700;
 }
 
 .store-card__meta i {

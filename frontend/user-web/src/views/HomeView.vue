@@ -8,7 +8,7 @@ import { formatAmount } from '@/utils/format'
 import type { BookingStatus, BookingVO } from '@/types/booking'
 
 /**
- * 首页（Night Signal 重塑）：墨色头部 + AI 助手入口 + 最近预约真实数据
+ * 首页（Night Signal）：墨色头部 + 随机主标题 + 真实门店搜索 + AI 助手入口 + 进行中/待使用预约
  * 删除充值/余额/积分/优惠券/团购/客服/邀请/品牌活动等占位模块
  */
 const router = useRouter()
@@ -16,7 +16,27 @@ const auth = useAuthStore()
 
 const APP_TITLE = import.meta.env.VITE_APP_TITLE || 'KTV 预约'
 
-const latest = ref<BookingVO | null>(null)
+/** 主标题候选池：每次进入首页随机取 1 句 */
+const HERO_TITLES: readonly string[] = [
+  '选个时段，开唱',
+  '今晚，开嗓',
+  '有空就唱',
+  '麦已就位',
+  '想唱就订',
+  '来唱两首',
+  '开嗓时间到',
+  '约个包厢吧',
+  '今晚有约了',
+  '唱点喜欢的',
+]
+
+/** 最近预约每状态最多拉取条数：接口默认按 createdAt DESC，本地再按业务时间重排 */
+const RECENT_FETCH_SIZE = 50
+const RECENT_SHOW_LIMIT = 2
+
+const heroTitle = ref(HERO_TITLES[Math.floor(Math.random() * HERO_TITLES.length)] ?? '选个时段，开唱')
+const searchKeyword = ref('')
+const recentList = ref<BookingVO[]>([])
 const loading = ref(false)
 const unavailable = ref(false)
 
@@ -32,7 +52,7 @@ const STATUS_TEXT: Record<BookingStatus, string> = {
 const STATUS_TAG: Record<BookingStatus, string> = {
   PENDING_PAYMENT: 'tag--warn',
   CONFIRMED: 'tag--ok',
-  IN_USE: 'tag--ok',
+  IN_USE: 'tag--warn',
   COMPLETED: 'tag--muted',
   CANCELLED: 'tag--muted',
   EXPIRED: 'tag--muted',
@@ -44,22 +64,49 @@ const greeting = computed(() => {
   return auth.isLoggedIn ? `${word}，${auth.nickname}` : `欢迎来到 ${APP_TITLE}`
 })
 
-async function loadLatest(): Promise<void> {
+async function loadRecent(): Promise<void> {
   if (!auth.isLoggedIn) {
-    latest.value = null
+    recentList.value = []
     unavailable.value = false
+    loading.value = false
     return
   }
   loading.value = true
   unavailable.value = false
   try {
-    const result = await pageMyBookings({ page: 1, size: 1 }, { silent: true })
-    latest.value = result.records[0] ?? null
+    const [inUseResult, confirmedResult] = await Promise.all([
+      pageMyBookings({ page: 1, size: RECENT_FETCH_SIZE, status: 'IN_USE' }, { silent: true }),
+      pageMyBookings({ page: 1, size: RECENT_FETCH_SIZE, status: 'CONFIRMED' }, { silent: true }),
+    ])
+    // 两次请求之间状态可能流转导致同一 booking 重复出现，按 bookingId 去重
+    const dedup = new Map<string, BookingVO>()
+    for (const item of [...inUseResult.records, ...confirmedResult.records]) {
+      if (item.bookingStatus === 'IN_USE' || item.bookingStatus === 'CONFIRMED') {
+        dedup.set(item.bookingId, item)
+      }
+    }
+    recentList.value = Array.from(dedup.values())
+      .sort((a, b) => {
+        if (a.bookingStatus !== b.bookingStatus) {
+          return a.bookingStatus === 'IN_USE' ? -1 : 1
+        }
+        return dayjs(a.startTime).valueOf() - dayjs(b.startTime).valueOf()
+      })
+      .slice(0, RECENT_SHOW_LIMIT)
   } catch {
-    latest.value = null
+    recentList.value = []
     unavailable.value = true
   } finally {
     loading.value = false
+  }
+}
+
+function onSearch(): void {
+  const kw = searchKeyword.value.trim()
+  if (kw) {
+    void router.push({ path: '/stores', query: { keyword: kw } })
+  } else {
+    void router.push('/stores')
   }
 }
 
@@ -87,14 +134,12 @@ function goLogin(): void {
   void router.push({ path: '/login', query: { redirect: '/' } })
 }
 
-function goBookingDetail(): void {
-  if (latest.value) {
-    void router.push(`/bookings/${latest.value.bookingId}`)
-  }
+function goBookingDetail(item: BookingVO): void {
+  void router.push(`/bookings/${item.bookingId}`)
 }
 
 onMounted(() => {
-  void loadLatest()
+  void loadRecent()
 })
 </script>
 
@@ -116,16 +161,21 @@ onMounted(() => {
         </button>
       </div>
       <p class="home-greet">{{ greeting }}</p>
-      <h1 class="home-title">选个时段，开唱<span class="title-dot">.</span></h1>
-      <button
-        type="button"
-        class="home-search"
-        @click="goStores"
-      >
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="6.5" /><path d="m16 16 4.5 4.5" /></svg>
-        <span class="home-search__placeholder">搜索门店名称或地址</span>
-        <span class="home-search__btn">选门店</span>
-      </button>
+      <h1 class="home-title">{{ heroTitle }}<span class="title-dot">.</span></h1>
+      <form class="home-search" role="search" @submit.prevent="onSearch">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5" /><path d="m16 16 4.5 4.5" /></svg>
+        <input
+          v-model="searchKeyword"
+          type="search"
+          class="home-search__input"
+          placeholder="搜索门店名称或地址"
+          autocomplete="off"
+          maxlength="50"
+          aria-label="搜索门店名称或地址"
+          @keydown.enter.prevent="onSearch"
+        >
+        <button type="submit" class="home-search__btn">搜索</button>
+      </form>
       <div class="home-eq" aria-hidden="true"><i /><i /><i /><i /><i /></div>
     </header>
 
@@ -136,7 +186,7 @@ onMounted(() => {
         @click="goAi"
       >
         <span class="ai-card__ico" aria-hidden="true">
-          <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2.8c.7 4.7 2.2 6.2 6.9 6.9-4.7.7-6.2 2.2-6.9 6.9-.7-4.7-2.2-6.2-6.9-6.9 4.7-.7 6.2-2.2 6.9-6.9Z" /></svg>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="7.5" width="16" height="12" rx="3.5" /><path d="M12 4.2v3.3" /><circle cx="12" cy="3.4" r="1.1" /><path d="M2.4 12v3M21.6 12v3" /><circle cx="9" cy="12.6" r="0.8" fill="currentColor" /><circle cx="15" cy="12.6" r="0.8" fill="currentColor" /><path d="M9.5 16h5" /></svg>
         </span>
         <span class="ai-card__txt">
           <b>AI 智能预约助手</b>
@@ -170,25 +220,28 @@ onMounted(() => {
           <div class="skel skel-line w55" />
         </div>
 
-        <article
-          v-else-if="latest"
-          class="recent-card"
-          role="button"
-          tabindex="0"
-          @click="goBookingDetail"
-          @keyup.enter="goBookingDetail"
-        >
-          <div class="recent-card__top">
-            <span class="tag" :class="STATUS_TAG[latest.bookingStatus]">{{ STATUS_TEXT[latest.bookingStatus] }}</span>
-            <span class="recent-card__date">{{ dayjs(latest.startTime).format('MM-DD HH:mm') }}</span>
-          </div>
-          <div class="recent-card__name">{{ latest.storeName }}</div>
-          <div class="recent-card__meta">{{ latest.roomName }} · {{ latest.setMealName }} · {{ formatAmount(latest.packagePrice) }}</div>
-          <div class="recent-card__foot">
-            <span>预约号 {{ latest.bookingNo }}</span>
-            <span class="go">查看详情 ›</span>
-          </div>
-        </article>
+        <div v-else-if="recentList.length" class="recent-list">
+          <article
+            v-for="item in recentList"
+            :key="item.bookingId"
+            class="recent-card"
+            role="button"
+            tabindex="0"
+            @click="goBookingDetail(item)"
+            @keyup.enter="goBookingDetail(item)"
+          >
+            <div class="recent-card__top">
+              <span class="tag" :class="STATUS_TAG[item.bookingStatus]">{{ STATUS_TEXT[item.bookingStatus] }}</span>
+              <span class="recent-card__date">{{ dayjs(item.startTime).format('MM-DD HH:mm') }}</span>
+            </div>
+            <div class="recent-card__name">{{ item.storeName }}</div>
+            <div class="recent-card__meta">{{ item.roomName }} · {{ item.setMealName }} · {{ formatAmount(item.packagePrice) }}</div>
+            <div class="recent-card__foot">
+              <span>预约号 {{ item.bookingNo }}</span>
+              <span class="go">查看详情 ›</span>
+            </div>
+          </article>
+        </div>
 
         <div
           v-else-if="!auth.isLoggedIn"
@@ -220,7 +273,7 @@ onMounted(() => {
           <button
             type="button"
             class="k-btn k-btn--soft k-btn--sm"
-            @click="loadLatest"
+            @click="loadRecent"
           >
             重试
           </button>
@@ -240,8 +293,8 @@ onMounted(() => {
           <span class="guide__ico" aria-hidden="true">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3.5" y="5" width="17" height="15.5" rx="2.5" /><path d="M8 3v4M16 3v4M3.5 10.5h17" /></svg>
           </span>
-          <b>还没有预约</b>
-          <p>挑一间包厢，选个时间就能订</p>
+          <b>暂无待使用或进行中的预约</b>
+          <p>去门店挑一间包厢，选个时间就能订</p>
           <button
             type="button"
             class="k-btn k-btn--primary k-btn--sm"
@@ -325,7 +378,9 @@ onMounted(() => {
   font-size: 28px;
   font-weight: 800;
   letter-spacing: 1px;
-  line-height: 1.25;
+  line-height: 38px;
+  min-height: 38px;
+  white-space: nowrap;
   color: #fff;
 }
 
@@ -356,15 +411,30 @@ onMounted(() => {
   flex: 0 0 17px;
 }
 
-.home-search__placeholder {
+.home-search__input {
   flex: 1 1 auto;
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: #fff;
+  font-size: 14px;
+  font-family: inherit;
+  line-height: 20px;
+}
+
+.home-search__input::placeholder {
+  color: rgba(255, 255, 255, 0.62);
+}
+
+.home-search__input::-webkit-search-cancel-button {
+  -webkit-appearance: none;
 }
 
 .home-search__btn {
+  border: 0;
+  font-family: inherit;
+  cursor: pointer;
   margin-left: auto;
   height: 44px;
   padding: 0 14px;
@@ -436,19 +506,6 @@ onMounted(() => {
   height: 22px;
 }
 
-.ai-card__ico::after {
-  content: '';
-  position: absolute;
-  right: -2px;
-  top: -2px;
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  background: var(--accent);
-  border: 2px solid #fff;
-  box-sizing: border-box;
-}
-
 .ai-card__txt {
   flex: 1;
   min-width: 0;
@@ -516,6 +573,12 @@ onMounted(() => {
 .home-sec button svg {
   width: 14px;
   height: 14px;
+}
+
+.recent-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
 }
 
 .recent-card {
