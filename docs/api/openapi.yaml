@@ -1,0 +1,2256 @@
+openapi: 3.1.0
+info:
+  title: KTV 预约平台 API（phase 1）
+  version: 4.4.0
+  description: |
+    phase 1 全量契约：认证、门店域、用户域、预约/订单/模拟支付/设备事件。
+    响应三字段 {code,message,data}；code=0 成功；Long ID 序列化为字符串；
+    金额整数分；时间 ISO-8601 带 +08:00；分页 page/size + records/total。
+    全链路路径 /api/... 不重写。M4 可用性规则见 docs/tasks/M4/M4-00-API与表结构草案.md。
+    API 幂等（Idempotency-Key）本期延后；调度/开门防重仍保留。
+servers:
+  - url: http://localhost:9000
+    description: 网关入口
+tags:
+  - name: auth
+  - name: staff
+  - name: customer
+  - name: store
+  - name: room
+  - name: package
+  - name: booking
+  - name: order
+  - name: device
+  - name: ai
+security: []
+
+paths:
+  /api/auth/register:
+    post:
+      tags: [auth]
+      summary: 顾客注册
+      operationId: register
+      x-idempotency: 手机号唯一约束防重复注册
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RegisterDTO' }
+      responses:
+        '200': { $ref: '#/components/responses/OkNull' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '409':
+          description: 手机号已注册 code=40904
+          $ref: '#/components/responses/Conflict'
+  /api/auth/login:
+    post:
+      tags: [auth]
+      summary: 顾客登录
+      operationId: login
+      x-idempotency: 无副作用，无需幂等键
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LoginDTO' }
+      responses:
+        '200':
+          description: 登录成功
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ResultBase'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/LoginVO' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /api/auth/staff/login:
+    post:
+      tags: [auth]
+      summary: 管理端登录（总部/门店）
+      operationId: staffLogin
+      x-idempotency: 无副作用，无需幂等键
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/StaffLoginDTO' }
+      responses:
+        '200':
+          description: 登录成功
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ResultBase'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/LoginVO' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /api/staff/me:
+    get:
+      tags: [auth]
+      summary: 当前登录员工信息（JWT 拦截器验证用，管理端顶栏可用）
+      operationId: staffMe
+      security: [ { bearerAuth: [] } ]
+      responses:
+        '200':
+          description: 登录成功
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ResultBase'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/LoginUserVO' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /api/staff:
+    post:
+      tags: [staff]
+      summary: 创建员工（仅总部 role=1）
+      operationId: createStaff
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/StaffSaveDTO' }
+      responses:
+        '200':
+          description: 成功，data=新员工 ID（string）
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ResultBase'
+                  - type: object
+                    properties:
+                      data: { type: string }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+    get:
+      tags: [staff]
+      summary: 员工分页（总部看全部；门店账号只看本店）
+      operationId: pageStaff
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/Page' }
+        - { $ref: '#/components/parameters/Size' }
+        - { name: role, in: query, schema: { type: integer, enum: [1, 2] } }
+        - { name: storeId, in: query, schema: { type: string } }
+        - { name: status, in: query, schema: { type: string, enum: [ACTIVE, DISABLED] } }
+        - { name: phone, in: query, schema: { type: string } }
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ResultBase'
+                  - type: object
+                    properties:
+                      data:
+                        allOf:
+                          - $ref: '#/components/schemas/PageBase'
+                          - type: object
+                            properties:
+                              records:
+                                type: array
+                                items: { $ref: '#/components/schemas/StaffVO' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /api/staff/{id}:
+    get:
+      tags: [staff]
+      summary: 员工详情（门店账号仅限本店）
+      operationId: getStaff
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/IdPath' }
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ResultBase'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/StaffVO' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [staff]
+      summary: 局部更新员工（仅总部；禁用= status:DISABLED；role 不可改）
+      operationId: updateStaff
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/IdPath' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/StaffUpdateDTO' }
+      responses:
+        '200': { $ref: '#/components/responses/OkNull' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /api/customers:
+    get:
+      tags: [customer]
+      summary: 顾客分页（任何员工）
+      operationId: pageCustomers
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/Page' }
+        - { $ref: '#/components/parameters/Size' }
+        - { name: phone, in: query, schema: { type: string } }
+        - { name: status, in: query, schema: { type: string, enum: [ACTIVE, DISABLED] } }
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ResultBase'
+                  - type: object
+                    properties:
+                      data:
+                        allOf:
+                          - $ref: '#/components/schemas/PageBase'
+                          - type: object
+                            properties:
+                              records:
+                                type: array
+                                items: { $ref: '#/components/schemas/CustomerVO' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /api/customers/{id}:
+    get:
+      tags: [customer]
+      summary: 顾客详情
+      operationId: getCustomer
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/IdPath' }
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ResultBase'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/CustomerVO' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /api/customers/{id}/status:
+    patch:
+      tags: [customer]
+      summary: 禁用/解禁顾客
+      operationId: updateCustomerStatus
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/IdPath' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CustomerStatusDTO' }
+      responses:
+        '200': { $ref: '#/components/responses/OkNull' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /api/stores:
+    get:
+      tags: [store]
+      summary: 门店列表（分页）
+      operationId: listStores
+      parameters:
+        - { $ref: '#/components/parameters/Page' }
+        - { $ref: '#/components/parameters/Size' }
+        - name: city
+          in: query
+          schema: { type: string }
+          description: 城市模糊筛选
+        - name: name
+          in: query
+          schema: { type: string }
+          description: 门店名称模糊筛选（管理端）
+        - name: address
+          in: query
+          schema: { type: string }
+          description: 地址模糊筛选（管理端；区县包含在 address）
+        - name: status
+          in: query
+          schema: { type: string, enum: [OPEN, CLOSED] }
+          description: 营业状态筛选（管理端/顾客看营业中）
+        - name: keyword
+          in: query
+          schema: { type: string }
+          description: H5 单框模糊搜索，匹配城市/门店名/地址（OR；LIKE，MySQL；不引全文检索）
+      responses:
+        '200':
+          description: 门店分页
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ResultBase'
+                  - type: object
+                    properties:
+                      data:
+                        allOf:
+                          - $ref: '#/components/schemas/PageBase'
+                          - type: object
+                            properties:
+                              records:
+                                type: array
+                                items: { $ref: '#/components/schemas/StoreVO' }
+    post:
+      tags: [store]
+      summary: 新增门店（管理端）
+      operationId: createStore
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/StoreSaveDTO' }
+      responses:
+        '200': { $ref: '#/components/responses/OkNull' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /api/stores/{id}:
+    get:
+      tags: [store]
+      summary: 门店详情
+      operationId: getStore
+      parameters:
+        - { $ref: '#/components/parameters/IdPath' }
+      responses:
+        '200':
+          description: 门店详情
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ResultBase'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/StoreVO' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [store]
+      summary: 局部更新门店（管理端）
+      operationId: updateStore
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/IdPath' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/StoreUpdateDTO' }
+      responses:
+        '200': { $ref: '#/components/responses/OkNull' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    delete:
+      tags: [store]
+      summary: 删除门店（逻辑删除）
+      operationId: deleteStore
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/IdPath' }
+      responses:
+        '200': { $ref: '#/components/responses/OkNull' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /api/stores/{storeId}/rooms/browse:
+    get:
+      tags: [room]
+      summary: 用户端包厢浏览列表（房间 + 房型 + 适用套餐，一次返回）
+      operationId: browseStoreRooms
+      security: []
+      parameters:
+        - name: storeId
+          in: path
+          required: true
+          schema: { type: string }
+        - name: roomTypeId
+          in: query
+          schema: { type: string }
+        - name: capacityMin
+          in: query
+          schema: { type: integer }
+          description: 人数下限筛选
+        - { $ref: '#/components/parameters/Page' }
+        - { $ref: '#/components/parameters/Size' }
+      responses:
+        '200':
+          description: 包厢浏览分页；每项内含该房型适用的在售套餐
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ResultBase'
+                  - type: object
+                    properties:
+                      data:
+                        allOf:
+                          - $ref: '#/components/schemas/PageBase'
+                          - type: object
+                            properties:
+                              records:
+                                type: array
+                                items: { $ref: '#/components/schemas/BrowseRoomVO' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /api/rooms:
+    get:
+      tags: [room]
+      summary: 包厢列表（按门店，分页）
+      operationId: listRooms
+      parameters:
+        - name: storeId
+          in: query
+          required: true
+          schema: { type: string }
+        - name: roomTypeId
+          in: query
+          schema: { type: string }
+        - name: status
+          in: query
+          schema: { type: string, enum: [ENABLED, DISABLED, MAINTENANCE] }
+        - name: capacityMin
+          in: query
+          schema: { type: integer }
+          description: 人数下限筛选
+        - { $ref: '#/components/parameters/Page' }
+        - { $ref: '#/components/parameters/Size' }
+      responses:
+        '200':
+          description: 包厢分页
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ResultBase'
+                  - type: object
+                    properties:
+                      data:
+                        allOf:
+                          - $ref: '#/components/schemas/PageBase'
+                          - type: object
+                            properties:
+                              records:
+                                type: array
+                                items: { $ref: '#/components/schemas/RoomVO' }
+    post:
+      tags: [room]
+      summary: 新增包厢（管理端）
+      operationId: createRoom
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RoomSaveDTO' }
+      responses:
+        '200': { $ref: '#/components/responses/OkNull' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /api/rooms/{id}:
+    get:
+      tags: [room]
+      summary: 包厢详情
+      operationId: getRoom
+      parameters:
+        - { $ref: '#/components/parameters/IdPath' }
+      responses:
+        '200':
+          description: 包厢详情
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ResultBase'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/RoomVO' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [room]
+      summary: 局部更新包厢（管理端）
+      operationId: updateRoom
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/IdPath' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RoomUpdateDTO' }
+      responses:
+        '200': { $ref: '#/components/responses/OkNull' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    delete:
+      tags: [room]
+      summary: 删除包厢（逻辑删除）
+      operationId: deleteRoom
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/IdPath' }
+      responses:
+        '200': { $ref: '#/components/responses/OkNull' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /api/rooms/{id}/browse:
+    get:
+      tags: [room]
+      summary: 用户端包厢浏览详情（房间 + 房型 + 适用套餐）
+      operationId: browseRoomDetail
+      security: []
+      parameters:
+        - { $ref: '#/components/parameters/IdPath' }
+      responses:
+        '200':
+          description: 包厢浏览详情；setMeals 为该房型适用的在售套餐
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ResultBase'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/BrowseRoomVO' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /api/room-types:
+    get:
+      tags: [room]
+      summary: 包厢类型列表（全局，name 模糊筛选）
+      operationId: listRoomTypes
+      parameters:
+        - name: name
+          in: query
+          schema: { type: string }
+      responses:
+        '200':
+          description: 包厢类型列表
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ResultBase'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: { $ref: '#/components/schemas/RoomTypeVO' }
+    post:
+      tags: [room]
+      summary: 新增包厢类型（管理端）
+      operationId: createRoomType
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RoomTypeSaveDTO' }
+      responses:
+        '200': { $ref: '#/components/responses/OkNull' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /api/room-types/{id}:
+    get:
+      tags: [room]
+      summary: 包厢类型详情
+      operationId: getRoomType
+      parameters:
+        - { $ref: '#/components/parameters/IdPath' }
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ResultBase'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/RoomTypeVO' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [room]
+      summary: 局部更新包厢类型（管理端）
+      operationId: updateRoomType
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/IdPath' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RoomTypeUpdateDTO' }
+      responses:
+        '200': { $ref: '#/components/responses/OkNull' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    delete:
+      tags: [room]
+      summary: 删除包厢类型（逻辑删除；被包厢/套餐引用时 409/40902）
+      operationId: deleteRoomType
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/IdPath' }
+      responses:
+        '200': { $ref: '#/components/responses/OkNull' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /api/packages:
+    get:
+      tags: [package]
+      summary: 套餐列表（全局，name/status 筛选；含 roomTypeIds）
+      operationId: listPackages
+      parameters:
+        - name: name
+          in: query
+          schema: { type: string }
+        - name: status
+          in: query
+          schema: { type: string, enum: [ON_SALE, OFF_SALE] }
+      responses:
+        '200':
+          description: 套餐列表
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ResultBase'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: { $ref: '#/components/schemas/PackageVO' }
+    post:
+      tags: [package]
+      summary: 新增套餐（管理端；必须关联至少一个包厢类型）
+      operationId: createPackage
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SetMealSaveDTO' }
+      responses:
+        '200': { $ref: '#/components/responses/OkNull' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /api/packages/{id}:
+    get:
+      tags: [package]
+      summary: 套餐详情
+      operationId: getPackage
+      parameters:
+        - { $ref: '#/components/parameters/IdPath' }
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ResultBase'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/PackageVO' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [package]
+      summary: 局部更新套餐（roomTypeIds 为 null 不动关联；非 null 整体替换）
+      operationId: updatePackage
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/IdPath' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SetMealUpdateDTO' }
+      responses:
+        '200': { $ref: '#/components/responses/OkNull' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    delete:
+      tags: [package]
+      summary: 删除套餐（逻辑删除）
+      operationId: deletePackage
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/IdPath' }
+      responses:
+        '200': { $ref: '#/components/responses/OkNull' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/bookings/room-realtime:
+    get:
+      tags:
+        - booking
+      summary: 门店全部包厢的实时房态与当日时间轴（列表页批量，匿名可访问）
+      operationId: listRoomRealtime
+      security: []
+      parameters:
+        - name: storeId
+          in: query
+          required: true
+          schema:
+            type: string
+        - name: date
+          in: query
+          required: true
+          schema:
+            type: string
+            format: date
+          description: yyyy-MM-dd（Asia/Shanghai）
+      responses:
+        '200':
+          description: 每个包厢一项，含当前房态与当日时间轴
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ResultBase'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/RoomRealtimeVO'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/bookings/room-realtime/{roomId}:
+    get:
+      tags:
+        - booking
+      summary: 单个包厢的实时房态、当日时间轴与建议开始时间（详情页，匿名可访问）
+      operationId: getRoomRealtimeDetail
+      security: []
+      parameters:
+        - name: roomId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: date
+          in: query
+          required: true
+          schema:
+            type: string
+            format: date
+          description: yyyy-MM-dd（Asia/Shanghai）
+        - name: durationMinutes
+          in: query
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+          description: 所选套餐时长，用于计算建议开始时间
+      responses:
+        '200':
+          description: 单包厢实时详情
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ResultBase'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/RoomRealtimeDetailVO'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/bookings:
+    post:
+      tags:
+        - booking
+      summary: 创建预约 + 待支付订单
+      operationId: createBooking
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BookingCreateDTO'
+      responses:
+        '200':
+          description: 创建成功，进入待支付（booking.persist.mode=sync 默认路径，或 async 发布确定失败回退 sync）
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ResultBase'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/BookingCreatedVO'
+        '202':
+          description: 已受理异步落库（booking.persist.mode=async 且 V4 MQ 启用时）；用 reservationId 轮询 GET /api/bookings/{reservationId}/creation-status 获取最终结果
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ResultBase'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/BookingCreationAcceptedVO'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+    get:
+      tags:
+        - booking
+      summary: 我的预约分页
+      operationId: pageMyBookings
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum:
+              - PENDING_PAYMENT
+              - CONFIRMED
+              - IN_USE
+              - COMPLETED
+              - CANCELLED
+              - EXPIRED
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ResultBase'
+                  - type: object
+                    properties:
+                      data:
+                        allOf:
+                          - $ref: '#/components/schemas/PageBase'
+                          - type: object
+                            properties:
+                              records:
+                                type: array
+                                items:
+                                  $ref: '#/components/schemas/BookingVO'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /api/bookings/status-counts:
+    get:
+      tags:
+        - booking
+      summary: 我的预约按状态统计（我的页四宫格）
+      operationId: getMyBookingStatusCounts
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: 成功；未出现的状态按 0 计，仅统计当前登录顾客且 deleted=0 的记录
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ResultBase'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/BookingStatusCountVO'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /api/bookings/{id}:
+    get:
+      tags:
+        - booking
+      summary: 我的预约详情
+      operationId: getMyBooking
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/IdPath'
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ResultBase'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/BookingVO'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/bookings/{id}/cancel:
+    post:
+      tags:
+        - booking
+      summary: 取消预约（待支付或已确认；模拟支付不做退款）
+      operationId: cancelBooking
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/IdPath'
+      responses:
+        '200':
+          $ref: '#/components/responses/OkNull'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /api/bookings/{reservationId}/creation-status:
+    get:
+      tags:
+        - booking
+      summary: 查询异步创建预约的处理状态（V4）
+      description: |
+        仅当创建接口返回 202 后使用；登录态 + 归属校验（非本人 40302）。
+        查询顺序：DB booking 已存在 → SUCCESS + booking（BookingCreatedVO）；
+        否则 Redis reservation 状态为 FAILED → FAILED + code/message；
+        否则返回 PENDING（前端轮询超时兜底）。unknown reservationId 也返回 PENDING，不暴露存在性。
+      operationId: getBookingCreationStatus
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: reservationId
+          in: path
+          required: true
+          description: 创建接口 202 返回的 reservationId（= booking.id，字符串）
+          schema:
+            type: string
+      responses:
+        '200':
+          description: 成功（查询本身成功；业务处理结果在 data.status 中）
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ResultBase'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/BookingCreationStatusVO'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/bookings/manage:
+    get:
+      tags:
+        - booking
+      summary: 管理端预约分页（总部全部；门店仅本店）
+      operationId: pageManageBookings
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+        - name: storeId
+          in: query
+          schema:
+            type: string
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum:
+              - PENDING_PAYMENT
+              - CONFIRMED
+              - IN_USE
+              - COMPLETED
+              - CANCELLED
+              - EXPIRED
+        - name: date
+          in: query
+          schema:
+            type: string
+            format: date
+          description: 按 start_time 所在自然日筛选
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ResultBase'
+                  - type: object
+                    properties:
+                      data:
+                        allOf:
+                          - $ref: '#/components/schemas/PageBase'
+                          - type: object
+                            properties:
+                              records:
+                                type: array
+                                items:
+                                  $ref: '#/components/schemas/BookingVO'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/orders:
+    get:
+      tags:
+        - order
+      summary: 我的订单分页
+      operationId: pageMyOrders
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+        - name: paymentStatus
+          in: query
+          schema:
+            type: string
+            enum:
+              - PENDING_PAYMENT
+              - PAID
+              - CLOSED
+              - REFUNDED
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ResultBase'
+                  - type: object
+                    properties:
+                      data:
+                        allOf:
+                          - $ref: '#/components/schemas/PageBase'
+                          - type: object
+                            properties:
+                              records:
+                                type: array
+                                items:
+                                  $ref: '#/components/schemas/OrderVO'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /api/orders/{id}:
+    get:
+      tags:
+        - order
+      summary: 我的订单详情
+      operationId: getMyOrder
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/IdPath'
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ResultBase'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/OrderVO'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/orders/{id}/pay:
+    post:
+      tags:
+        - order
+      summary: 模拟支付（金额从订单取，不使用客户端金额）
+      operationId: payOrder
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/IdPath'
+      responses:
+        '200':
+          description: 支付成功或已支付
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ResultBase'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/PaymentResultVO'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /api/orders/manage:
+    get:
+      tags:
+        - order
+      summary: 管理端订单分页（总部全部；门店仅本店）
+      operationId: pageManageOrders
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+        - name: storeId
+          in: query
+          schema:
+            type: string
+        - name: paymentStatus
+          in: query
+          schema:
+            type: string
+            enum:
+              - PENDING_PAYMENT
+              - PAID
+              - CLOSED
+              - REFUNDED
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ResultBase'
+                  - type: object
+                    properties:
+                      data:
+                        allOf:
+                          - $ref: '#/components/schemas/PageBase'
+                          - type: object
+                            properties:
+                              records:
+                                type: array
+                                items:
+                                  $ref: '#/components/schemas/OrderVO'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/device-events:
+    get:
+      tags:
+        - device
+      summary: 开门事件查询（顾客限本人；门店限本店）
+      operationId: listDeviceEvents
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: bookingId
+          in: query
+          schema:
+            type: string
+        - name: storeId
+          in: query
+          schema:
+            type: string
+          description: 管理端筛选；role=2 强制本店
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ResultBase'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/DeviceEventVO'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/ai/chat:
+    post:
+      tags:
+        - ai
+      summary: AI 智能预约助手对话（只读查询/推荐/准备确认）
+      description: |
+        登录顾客使用自然语言描述人数/时间/预算/门店偏好，服务端通过 Spring AI Function Calling 调用真实业务工具查询。
+        MVP 为同步 JSON（非 SSE）；因工具多轮调用耗时，前端超时需放大到 60s+。
+        模型没有直接写库工具：涉及下单/取消只生成 proposal（confirmToken 由服务端产生，不入模型文本），
+        用户点击确认后调用 POST /api/ai/confirm 才真正执行。会话上下文存 Redis（TTL 30min），不持久化聊天记录。
+      operationId: aiChat
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AiChatRequest'
+      responses:
+        '200':
+          description: 成功；proposal 仅在服务端 prepareBooking/prepareCancel 校验通过时返回；attachments 为只读工具结构化展示数据（v4.2.0，可空，≤4 个）
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ResultBase'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/AiChatResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/ai/chat/cancel:
+    post:
+      tags:
+        - ai
+      summary: 取消进行中的 AI 对话请求（前端点「停止」时调用）
+      description: |
+        登录顾客在 `/api/ai/chat` 结果返回前点击「停止」时调用：服务端写入取消标记（Redis TTL 180s，key 绑定 customerId+turnId）。
+        进行中的 chat 在模型返回后检测到取消标记时：不写入会话（Redis 会话不追加本轮 user/assistant）、清理本轮已生成的 pending 确认 token、
+        丢弃 proposal/attachments，以「已取消」结束；不写业务表。已返回/已渲染的回复无法撤销。
+        不消耗 chat 限流额度；重复调用幂等。v4.3.0 新增（additive）。
+      operationId: aiChatCancel
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AiChatCancelRequest'
+      responses:
+        '200':
+          description: 已记录取消标记（成功；幂等）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResultBase'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/ai/confirm:
+    post:
+      tags:
+        - ai
+      summary: 确认执行 AI 准备的预约/取消（两阶段写操作）
+      description: |
+        confirmToken 为一次性令牌（Redis GETDEL 原子消费，TTL 300s，绑定当前 customerId）。
+        失效/已处理返回 40903；他人 token 返回 40302。
+        BOOK 会用 pending 入参在进程内调用现有 createBooking 重新校验并走原并发链路：
+        sync 返回 200 BookingCreatedVO，async 返回 202 BookingCreationAcceptedVO（原样透传，不内轮询）；
+        时段被抢 40901、状态冲突 40902 原样返回。CANCEL 成功后 data=null。
+      operationId: aiConfirm
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AiConfirmRequest'
+      responses:
+        '200':
+          description: 确认执行成功；BOOK 返回 BookingCreatedVO，CANCEL 返回 data=null
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ResultBase'
+                  - type: object
+                    properties:
+                      data:
+                        oneOf:
+                          - $ref: '#/components/schemas/BookingCreatedVO'
+                        nullable: true
+        '202':
+          description: BOOK 在 V4 async 模式下已受理落库，前端复用 creation-status 轮询
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ResultBase'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/BookingCreationAcceptedVO'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  parameters:
+    Page:
+      name: page
+      in: query
+      schema: { type: integer, default: 1, minimum: 1 }
+    Size:
+      name: size
+      in: query
+      schema: { type: integer, default: 10, maximum: 100 }
+    IdPath:
+      name: id
+      in: path
+      required: true
+      schema: { type: string }
+  responses:
+    OkNull:
+      description: 成功（data=null）
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ResultBase' }
+    BadRequest:
+      description: 参数校验失败 code=40001
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ResultBase' }
+    Unauthorized:
+      description: 未登录/token 无效 code=40101；token 过期 code=40102；登录时手机号或密码错误 code=40103（统一文案，不区分账号不存在与密码错）
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ResultBase' }
+    Forbidden:
+      description: 无权限 code=40301；越权（不在自己数据范围）code=40302
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ResultBase' }
+    NotFound:
+      description: 资源不存在 code=40401
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ResultBase' }
+    Conflict:
+      description: 业务冲突 code=40901/40902/40903/40904/40905
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ResultBase' }
+    TooManyRequests:
+      description: AI 调用过于频繁 code=42901（默认每顾客每分钟 10 次）
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ResultBase' }
+    ServiceUnavailable:
+      description: AI 不可用 code=50301（AI 开关关闭 / 未配置 key / 模型异常或超时）
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ResultBase' }
+  schemas:
+    ResultBase:
+      type: object
+      properties:
+        code: { type: integer, description: 0=成功 }
+        message: { type: string }
+      required: [code, message]
+    PageBase:
+      type: object
+      properties:
+        total: { type: integer }
+        page: { type: integer }
+        size: { type: integer }
+    RegisterDTO:
+      type: object
+      properties:
+        phone: { type: string }
+        password: { type: string }
+        nickname: { type: string }
+      required: [phone, password]
+    LoginDTO:
+      type: object
+      properties:
+        phone: { type: string }
+        password: { type: string }
+      required: [phone, password]
+    StaffLoginDTO:
+      type: object
+      properties:
+        phone: { type: string, description: 员工手机号（staff_account.phone） }
+        password: { type: string }
+      required: [phone, password]
+    LoginVO:
+      type: object
+      properties:
+        token: { type: string }
+        accountType: { type: string, enum: [CUSTOMER, STAFF] }
+        role: { type: integer, description: 仅 STAFF：1 总部 2 门店 }
+        storeId: { type: string, description: 仅 STAFF role=2 }
+    LoginUserVO:
+      type: object
+      properties:
+        id: { type: string, description: 账号ID（Long→字符串） }
+        accountType: { type: string, enum: [CUSTOMER, STAFF] }
+        role: { type: integer, nullable: true, description: 仅 STAFF }
+        storeId: { type: string, nullable: true, description: 仅 STAFF role=2 }
+    StaffSaveDTO:
+      type: object
+      properties:
+        phone: { type: string, description: 11 位手机号，唯一 }
+        password: { type: string, minLength: 6, maxLength: 32 }
+        name: { type: string, maxLength: 32 }
+        role: { type: integer, enum: [1, 2], description: 1=总部 2=门店 }
+        storeId: { type: string, nullable: true, description: role=2 必填；role=1 必须为空 }
+      required: [phone, password, name, role]
+    StaffUpdateDTO:
+      type: object
+      description: 局部更新，只传要改的字段；role 不可改
+      properties:
+        name: { type: string, maxLength: 32 }
+        storeId: { type: string, nullable: true, description: 仅 role=2 员工可改 }
+        status: { type: string, enum: [ACTIVE, DISABLED] }
+    StaffVO:
+      type: object
+      properties:
+        id: { type: string }
+        phone: { type: string }
+        name: { type: string }
+        role: { type: integer }
+        storeId: { type: string, nullable: true }
+        status: { type: string, enum: [ACTIVE, DISABLED] }
+        createdAt: { type: string, format: date-time }
+    CustomerVO:
+      type: object
+      properties:
+        id: { type: string }
+        phone: { type: string }
+        nickname: { type: string, nullable: true }
+        avatarUrl: { type: string, nullable: true }
+        status: { type: string, enum: [ACTIVE, DISABLED] }
+        createdAt: { type: string, format: date-time }
+    CustomerStatusDTO:
+      type: object
+      properties:
+        status: { type: string, enum: [ACTIVE, DISABLED] }
+      required: [status]
+    StoreSaveDTO:
+      type: object
+      properties:
+        name: { type: string, maxLength: 64 }
+        province: { type: string }
+        city: { type: string }
+        district: { type: string }
+        address: { type: string }
+        longitude: { type: number }
+        latitude: { type: number }
+        businessStatus: { type: string, enum: [OPEN, CLOSED] }
+        contactNumber: { type: string }
+        openTime: { type: string, example: "10:00:00", description: HH:mm:ss }
+        closeTime: { type: string, example: "02:00:00", description: 小于 openTime 表示营业至次日 }
+        isArchive: { type: integer, nullable: true }
+      required: [name, province, city, district, address, longitude, latitude, businessStatus, contactNumber, openTime, closeTime]
+    StoreUpdateDTO:
+      type: object
+      description: 局部更新，只传要改的字段
+      properties:
+        name: { type: string, maxLength: 64 }
+        province: { type: string }
+        city: { type: string }
+        district: { type: string }
+        address: { type: string }
+        longitude: { type: number }
+        latitude: { type: number }
+        businessStatus: { type: string, enum: [OPEN, CLOSED] }
+        contactNumber: { type: string }
+        openTime: { type: string, example: "10:00:00" }
+        closeTime: { type: string, example: "02:00:00" }
+        isArchive: { type: integer }
+    RoomSaveDTO:
+      type: object
+      properties:
+        storeId: { type: string }
+        name: { type: string, maxLength: 32 }
+        roomTypeId: { type: string }
+        status: { type: string, enum: [ENABLED, DISABLED, MAINTENANCE] }
+        remark: { type: string, maxLength: 255, nullable: true }
+      required: [storeId, name, roomTypeId, status]
+    RoomUpdateDTO:
+      type: object
+      description: 局部更新，只传要改的字段
+      properties:
+        storeId: { type: string }
+        name: { type: string, maxLength: 32 }
+        roomTypeId: { type: string }
+        status: { type: string, enum: [ENABLED, DISABLED, MAINTENANCE] }
+        remark: { type: string, maxLength: 255 }
+    RoomTypeSaveDTO:
+      type: object
+      properties:
+        name: { type: string, maxLength: 32 }
+        minCapacity: { type: integer, minimum: 1 }
+        maxCapacity: { type: integer, minimum: 1 }
+        remark: { type: string, maxLength: 255, nullable: true }
+      required: [name, minCapacity, maxCapacity]
+    RoomTypeUpdateDTO:
+      type: object
+      description: 局部更新，只传要改的字段
+      properties:
+        name: { type: string, maxLength: 32 }
+        minCapacity: { type: integer, minimum: 1 }
+        maxCapacity: { type: integer, minimum: 1 }
+        remark: { type: string, maxLength: 255 }
+    SetMealSaveDTO:
+      type: object
+      properties:
+        name: { type: string, maxLength: 64 }
+        durationMinutes: { type: integer, minimum: 1 }
+        priceAmount: { type: integer, minimum: 0, description: 整数分 }
+        status: { type: string, enum: [ON_SALE, OFF_SALE] }
+        roomTypeIds:
+          type: array
+          minItems: 1
+          items: { type: string }
+          description: 适用包厢类型，至少一个
+      required: [name, durationMinutes, priceAmount, status, roomTypeIds]
+    SetMealUpdateDTO:
+      type: object
+      description: 局部更新；roomTypeIds 为 null 不动关联，非 null 整体替换（不允许空数组）
+      properties:
+        name: { type: string, maxLength: 64 }
+        durationMinutes: { type: integer, minimum: 1 }
+        priceAmount: { type: integer, minimum: 0 }
+        status: { type: string, enum: [ON_SALE, OFF_SALE] }
+        roomTypeIds:
+          type: array
+          minItems: 1
+          nullable: true
+          items: { type: string }
+    StoreVO:
+      type: object
+      properties:
+        id: { type: string }
+        name: { type: string }
+        city: { type: string }
+        address: { type: string }
+        status: { type: string, enum: [OPEN, CLOSED] }
+        province: { type: string }
+        district: { type: string }
+        longitude: { type: number, description: 经度 }
+        latitude: { type: number, description: 纬度 }
+        openTime: { type: string, description: 营业开始 HH:mm }
+        closeTime: { type: string, description: 营业结束 HH:mm；小于 openTime 表示至次日 }
+        contactNumber: { type: string }
+    RoomVO:
+      type: object
+      properties:
+        id: { type: string }
+        storeId: { type: string }
+        roomTypeId: { type: string }
+        name: { type: string }
+        capacity: { type: integer, description: 可容纳人数(取 room_type.max_capacity) }
+        status: { type: string, enum: [ENABLED, DISABLED, MAINTENANCE] }
+        roomTypeName: { type: string, description: 包厢类型名(join room_type) }
+        minCapacity: { type: integer }
+        maxCapacity: { type: integer }
+    BrowseRoomVO:
+      type: object
+      description: 用户端浏览视角的包厢；比 RoomVO 多出适用套餐，实时房态与时间轴走 room-realtime 接口
+      properties:
+        id: { type: string }
+        storeId: { type: string }
+        roomTypeId: { type: string }
+        name: { type: string }
+        capacity: { type: integer, description: 可容纳人数(取 room_type.max_capacity) }
+        status: { type: string, enum: [ENABLED, DISABLED, MAINTENANCE] }
+        roomTypeName: { type: string }
+        minCapacity: { type: integer }
+        maxCapacity: { type: integer }
+        setMeals:
+          type: array
+          description: 该包厢类型适用且在售的套餐
+          items: { $ref: '#/components/schemas/PackageVO' }
+    RoomTypeVO:
+      type: object
+      properties:
+        id: { type: string }
+        storeId: { type: string, nullable: true, description: 包厢类型全局，返回 null }
+        name: { type: string }
+        minCapacity: { type: integer }
+        maxCapacity: { type: integer }
+    PackageVO:
+      type: object
+      properties:
+        id: { type: string }
+        storeId: { type: string, nullable: true, description: 套餐全局，返回 null }
+        name: { type: string }
+        priceAmount: { type: integer, description: 整数分 }
+        durationMinutes: { type: integer, description: 套餐时长分钟 }
+        status: { type: string, enum: [ON_SALE, OFF_SALE], description: 上架状态 }
+        roomTypeIds:
+          type: array
+          items: { type: string }
+          description: 适用包厢类型（M3-02 起后端已返回，v1.5.1 补入契约）
+    BlockedIntervalVO:
+      type: object
+      properties:
+        startTime:
+          type: string
+          format: date-time
+        endTime:
+          type: string
+          format: date-time
+        reason:
+          type: string
+          enum:
+            - OCCUPIED
+            - CLOSED
+    RoomRealtimeVO:
+      type: object
+      description: 单包厢的实时房态 + 当日时间轴（列表页批量返回时每个包厢一项）
+      properties:
+        roomId:
+          type: string
+        displayStart:
+          type: string
+          format: date-time
+          description: 时间轴左端；今天=当前半小时整点，未来日期=当日00:00
+        displayEnd:
+          type: string
+          format: date-time
+          description: 时间轴右端=左端+24小时
+        blockedIntervals:
+          type: array
+          items:
+            $ref: '#/components/schemas/BlockedIntervalVO'
+        currentStatus:
+          $ref: '#/components/schemas/CurrentStatusVO'
+    CurrentStatusVO:
+      type: object
+      properties:
+        status:
+          type: string
+          enum:
+            - FREE
+            - BOOKED
+            - IN_USE
+        endsAt:
+          type: string
+          format: date-time
+          nullable: true
+    RoomRealtimeDetailVO:
+      type: object
+      description: 单包厢实时详情；比 RoomRealtimeVO 多出建议开始时间（详情页用）
+      properties:
+        roomId:
+          type: string
+        date:
+          type: string
+          format: date
+        displayStart:
+          type: string
+          format: date-time
+          description: 时间轴左端；今天=当前半小时整点，未来日期=当日00:00
+        displayEnd:
+          type: string
+          format: date-time
+          description: 时间轴右端=左端+24小时，共48个30分钟格子（最后边界不显示标号）
+        blockedIntervals:
+          type: array
+          items:
+            $ref: '#/components/schemas/BlockedIntervalVO'
+        currentStatus:
+          $ref: '#/components/schemas/CurrentStatusVO'
+        suggestedStartTime:
+          type: string
+          format: date-time
+          nullable: true
+    BookingCreateDTO:
+      type: object
+      properties:
+        roomId:
+          type: string
+        setMealId:
+          type: string
+        startTime:
+          type: string
+          format: date-time
+          description: ISO-8601 带 +08:00；分钟精度
+      required:
+        - roomId
+        - setMealId
+        - startTime
+    BookingCreatedVO:
+      type: object
+      properties:
+        bookingId:
+          type: string
+        bookingNo:
+          type: string
+        orderId:
+          type: string
+        orderNo:
+          type: string
+        bookingStatus:
+          type: string
+          enum:
+            - PENDING_PAYMENT
+        paymentStatus:
+          type: string
+          enum:
+            - PENDING_PAYMENT
+        startTime:
+          type: string
+          format: date-time
+        endTime:
+          type: string
+          format: date-time
+        expiresAt:
+          type: string
+          format: date-time
+        payableAmount:
+          type: integer
+          description: 整数分
+    BookingCreationAcceptedVO:
+      type: object
+      description: V4 异步落库受理结果（booking.persist.mode=async 且 V4 MQ 启用时返回 202）
+      required:
+        - reservationId
+        - status
+      properties:
+        reservationId:
+          type: string
+          description: 预约 ID（=booking.id，预生成雪花 ID），用于轮询 creation-status
+        status:
+          type: string
+          enum:
+            - PENDING
+    BookingCreationStatusVO:
+      type: object
+      description: V4 异步创建预约的处理状态
+      required:
+        - status
+      properties:
+        status:
+          type: string
+          enum:
+            - PENDING
+            - SUCCESS
+            - FAILED
+        booking:
+          $ref: '#/components/schemas/BookingCreatedVO'
+        code:
+          type: integer
+          description: 仅 FAILED 时返回的业务码（如 40901 冲突 / 50001 系统错误）
+        message:
+          type: string
+          description: 仅 FAILED 时返回的提示文案
+    AiChatRequest:
+      type: object
+      required:
+        - message
+      properties:
+        sessionId:
+          type: string
+          nullable: true
+          description: 为空则服务端新建并下发；绑定当前 customerId
+        turnId:
+          type: string
+          nullable: true
+          maxLength: 64
+          description: v4.3.0 新增（可选）：本轮对话唯一标识（建议前端 UUID），用于 `/api/ai/chat/cancel` 关联；取消后本轮不写入会话
+        message:
+          type: string
+          minLength: 1
+          maxLength: 500
+          description: 用户自然语言消息
+    AiChatCancelRequest:
+      type: object
+      required: [turnId]
+      properties:
+        turnId:
+          type: string
+          maxLength: 64
+          description: 与发起 chat 时传入的 turnId 一致
+        sessionId:
+          type: string
+          nullable: true
+          description: 可选：当前会话ID（仅用于说明，服务端仍按 customerId+turnId 校验归属，不信任其内容）
+    AiChatResponse:
+      type: object
+      required:
+        - sessionId
+        - reply
+      properties:
+        sessionId:
+          type: string
+        reply:
+          type: string
+          description: AI 回复文本（仅作说明，确认卡片以 proposal 为准）
+        proposal:
+          allOf:
+            - $ref: '#/components/schemas/AiProposal'
+          nullable: true
+        attachments:
+          type: array
+          nullable: true
+          description: |
+            v4.4.0：收敛为 4 种只读附件（STORES/ROOMS/PACKAGES/BOOKINGS）；最多 2 张（可选 1 张 STORES 门店卡 + 1 张主结果卡）；
+            只读展示用途，不可提交写操作；写操作确认卡仍走 proposal。字段见 AiAttachment 系列 schema。
+          items:
+            $ref: '#/components/schemas/AiAttachment'
+    AiAttachment:
+      oneOf:
+        - $ref: '#/components/schemas/AiStoresAttachment'
+        - $ref: '#/components/schemas/AiRoomsAttachment'
+        - $ref: '#/components/schemas/AiPackagesAttachment'
+        - $ref: '#/components/schemas/AiBookingsAttachment'
+      discriminator:
+        propertyName: type
+        mapping:
+          STORES: '#/components/schemas/AiStoresAttachment'
+          ROOMS: '#/components/schemas/AiRoomsAttachment'
+          PACKAGES: '#/components/schemas/AiPackagesAttachment'
+          BOOKINGS: '#/components/schemas/AiBookingsAttachment'
+    AiStoreItem:
+      type: object
+      required: [id, name]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        city: { type: string, nullable: true }
+        district: { type: string, nullable: true }
+        address: { type: string, nullable: true }
+        contactNumber: { type: string, nullable: true }
+        openTime: { type: string, nullable: true, description: 'HH:mm:ss' }
+        closeTime: { type: string, nullable: true, description: 'HH:mm:ss，可跨夜' }
+        status: { type: string, nullable: true, description: 'OPEN / CLOSED' }
+    AiStoresAttachment:
+      type: object
+      required: [type, stores]
+      properties:
+        type: { type: string, const: STORES }
+        stores:
+          type: array
+          items:
+            $ref: '#/components/schemas/AiStoreItem'
+        total: { type: integer, nullable: true }
+        truncated: { type: boolean, nullable: true }
+        hint: { type: string, nullable: true }
+    AiRoomItem:
+      type: object
+      required: [roomId, roomName, roomTypeName, minCapacity, maxCapacity]
+      properties:
+        roomId: { type: string }
+        roomName: { type: string }
+        roomTypeId: { type: string, nullable: true }
+        roomTypeName: { type: string }
+        minCapacity: { type: integer }
+        maxCapacity: { type: integer }
+        status: { type: string, nullable: true }
+        available: { type: boolean, nullable: true, description: '仅 mode=AVAILABILITY 返回' }
+        reason: { type: string, nullable: true, description: 'OCCUPIED / CLOSED / 其他' }
+    AiRoomsAttachment:
+      type: object
+      required: [type, mode, storeName, rooms]
+      properties:
+        type: { type: string, const: ROOMS }
+        mode:
+          type: string
+          enum: [LIST, AVAILABILITY]
+          description: LIST=listStoreRooms 浏览包厢；AVAILABILITY=queryAvailableRooms 某时段可约
+        storeId: { type: string, nullable: true }
+        storeName: { type: string }
+        openTime: { type: string, nullable: true }
+        closeTime: { type: string, nullable: true }
+        startTime: { type: string, format: date-time, nullable: true }
+        endTime: { type: string, format: date-time, nullable: true }
+        durationMinutes: { type: integer, nullable: true }
+        totalRooms: { type: integer, nullable: true }
+        availableCount: { type: integer, nullable: true }
+        rooms:
+          type: array
+          items:
+            $ref: '#/components/schemas/AiRoomItem'
+    AiPackageItem:
+      type: object
+      required: [id, name, priceAmount, durationMinutes]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        priceAmount: { type: integer, description: '整数分' }
+        durationMinutes: { type: integer }
+        roomTypeIds:
+          type: array
+          items: { type: string }
+    AiPackagesAttachment:
+      type: object
+      required: [type, packages]
+      properties:
+        type: { type: string, const: PACKAGES }
+        storeName: { type: string, nullable: true }
+        total: { type: integer, nullable: true }
+        packages:
+          type: array
+          items:
+            $ref: '#/components/schemas/AiPackageItem'
+    AiBookingItem:
+      type: object
+      required: [bookingId, bookingNo, storeName, roomName, startTime, bookingStatus]
+      properties:
+        bookingId: { type: string }
+        bookingNo: { type: string }
+        storeName: { type: string }
+        roomName: { type: string }
+        roomTypeName: { type: string, nullable: true }
+        setMealName: { type: string, nullable: true }
+        startTime: { type: string, format: date-time }
+        endTime: { type: string, format: date-time, nullable: true }
+        bookingStatus: { type: string }
+        paymentStatus: { type: string, nullable: true }
+        payableAmount: { type: integer, nullable: true, description: '整数分' }
+        expiresAt: { type: string, format: date-time, nullable: true }
+    AiBookingsAttachment:
+      type: object
+      required: [type, bookings]
+      properties:
+        type: { type: string, const: BOOKINGS }
+        total: { type: integer, nullable: true }
+        bookings:
+          type: array
+          items:
+            $ref: '#/components/schemas/AiBookingItem'
+    AiProposal:
+      oneOf:
+        - $ref: '#/components/schemas/AiBookProposal'
+        - $ref: '#/components/schemas/AiCancelProposal'
+      discriminator:
+        propertyName: type
+        mapping:
+          BOOK: '#/components/schemas/AiBookProposal'
+          CANCEL: '#/components/schemas/AiCancelProposal'
+    AiBookProposal:
+      type: object
+      required: [type, confirmToken, expiresAt, summary]
+      properties:
+        type:
+          type: string
+          const: BOOK
+        confirmToken:
+          type: string
+          description: 服务端生成的一次性随机令牌（不进入模型上下文），confirm 时使用
+        expiresAt:
+          type: string
+          format: date-time
+        summary:
+          $ref: '#/components/schemas/AiBookProposalSummary'
+    AiBookProposalSummary:
+      type: object
+      required: [storeName, roomName, roomTypeName, setMealName, startTime, endTime, durationMinutes, payableAmount]
+      properties:
+        storeName: { type: string }
+        roomName: { type: string }
+        roomTypeName: { type: string }
+        setMealName: { type: string }
+        startTime: { type: string, format: date-time }
+        endTime: { type: string, format: date-time }
+        durationMinutes: { type: integer }
+        payableAmount: { type: integer, description: 预估金额，整数分；确认时以后端重新计算为准 }
+    AiCancelProposal:
+      type: object
+      required: [type, confirmToken, expiresAt, summary]
+      properties:
+        type:
+          type: string
+          const: CANCEL
+        confirmToken:
+          type: string
+        expiresAt:
+          type: string
+          format: date-time
+        summary:
+          $ref: '#/components/schemas/AiCancelProposalSummary'
+    AiCancelProposalSummary:
+      type: object
+      required: [bookingId, bookingNo, storeName, roomName, startTime, bookingStatus]
+      properties:
+        bookingId: { type: string }
+        bookingNo: { type: string }
+        storeName: { type: string }
+        roomName: { type: string }
+        startTime: { type: string, format: date-time }
+        bookingStatus: { type: string }
+    AiConfirmRequest:
+      type: object
+      required: [confirmToken]
+      properties:
+        confirmToken:
+          type: string
+    BookingStatusCountVO:
+      type: object
+      description: 当前登录顾客按 booking_status 的计数；EXPIRED 单列返回，前端展示时并入「已取消」
+      required:
+        - pendingPayment
+        - confirmed
+        - inUse
+        - completed
+        - cancelled
+        - expired
+      properties:
+        pendingPayment:
+          type: integer
+          format: int64
+        confirmed:
+          type: integer
+          format: int64
+        inUse:
+          type: integer
+          format: int64
+        completed:
+          type: integer
+          format: int64
+        cancelled:
+          type: integer
+          format: int64
+        expired:
+          type: integer
+          format: int64
+    BookingVO:
+      type: object
+      properties:
+        bookingId:
+          type: string
+        bookingNo:
+          type: string
+        orderId:
+          type: string
+          nullable: true
+          description: 关联订单ID；预约列表可直接发起支付
+        customerId:
+          type: string
+          description: 顾客ID（顾客手机号/昵称待 M4-08 资料接口补齐）
+        orderNo:
+          type: string
+          nullable: true
+        paymentStatus:
+          type: string
+          enum:
+            - PENDING_PAYMENT
+            - PAID
+            - CLOSED
+            - REFUNDED
+          nullable: true
+        storeId:
+          type: string
+        storeName:
+          type: string
+        roomId:
+          type: string
+        roomName:
+          type: string
+        roomTypeName:
+          type: string
+        setMealId:
+          type: string
+        setMealName:
+          type: string
+        packagePrice:
+          type: integer
+          description: 整数分
+        durationMinutes:
+          type: integer
+        startTime:
+          type: string
+          format: date-time
+        endTime:
+          type: string
+          format: date-time
+        bookingStatus:
+          type: string
+          enum:
+            - PENDING_PAYMENT
+            - CONFIRMED
+            - IN_USE
+            - COMPLETED
+            - CANCELLED
+            - EXPIRED
+        expiresAt:
+          type: string
+          format: date-time
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+    OrderVO:
+      type: object
+      properties:
+        orderId:
+          type: string
+        orderNo:
+          type: string
+        bookingId:
+          type: string
+        bookingNo:
+          type: string
+        storeId:
+          type: string
+        storeName:
+          type: string
+        roomName:
+          type: string
+        setMealName:
+          type: string
+        startTime:
+          type: string
+          format: date-time
+        endTime:
+          type: string
+          format: date-time
+        totalAmount:
+          type: integer
+          description: 整数分
+        payableAmount:
+          type: integer
+          description: 整数分
+        paidAmount:
+          type: integer
+          description: 整数分
+        paymentStatus:
+          type: string
+          enum:
+            - PENDING_PAYMENT
+            - PAID
+            - CLOSED
+            - REFUNDED
+        paymentChannel:
+          type: string
+          enum:
+            - PLATFORM_MOCK
+        expiresAt:
+          type: string
+          format: date-time
+        paidAt:
+          type: string
+          format: date-time
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+    PaymentResultVO:
+      type: object
+      properties:
+        orderId:
+          type: string
+        orderNo:
+          type: string
+        bookingId:
+          type: string
+        paymentStatus:
+          type: string
+          enum:
+            - PAID
+        bookingStatus:
+          type: string
+          enum:
+            - CONFIRMED
+        paidAmount:
+          type: integer
+          description: 整数分
+        paidAt:
+          type: string
+          format: date-time
+    DeviceEventVO:
+      type: object
+      properties:
+        id:
+          type: string
+        bookingId:
+          type: string
+        bookingNo:
+          type: string
+        roomId:
+          type: string
+        roomName:
+          type: string
+        eventType:
+          type: string
+          enum:
+            - OPEN_DOOR
+        eventStatus:
+          type: string
+          enum:
+            - SUCCESS
+            - FAILED
+        occurredAt:
+          type: string
+          format: date-time

@@ -1,0 +1,4 @@
+# M5-02：容器初始化 SQL 由 mysql 客户端执行，显式指定 utf8mb4，
+# 避免中文演示数据被按 latin1 解释后二次编码（门店/套餐名变乱码、按中文筛选查不到）。
+[client]
+default-character-set=utf8mb4

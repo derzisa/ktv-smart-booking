@@ -1,0 +1,51 @@
+server:
+  port: 8082
+  # 默认只绑回环：绕过网关直连下游伪造身份头不成立；容器内用 KTV_BIND_ADDRESS=0.0.0.0 放开
+  address: ${KTV_BIND_ADDRESS:127.0.0.1}
+spring:
+  application:
+    name: user-service
+  cloud:
+    nacos:
+      server-addr: 127.0.0.1:8848
+      discovery:
+        # 必须与 server.address 一致：否则绑回环后 Nacos 仍注册网卡 IP，网关 lb 连不上（503）
+        ip: ${KTV_BIND_ADDRESS:127.0.0.1}
+  datasource:
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    url: jdbc:mysql://127.0.0.1:3306/ktv_user_db?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true
+    username: root
+    password: ${MYSQL_PASSWORD}
+    hikari:
+      minimum-idle: 1
+      maximum-pool-size: 5
+      connection-timeout: 3000
+
+logging:
+  level:
+    # 排查 SQL 时临时改 debug；默认 info，避免手机号/密码哈希等 PII 入日志
+    com.ktv.user.customer.mapper: info
+    com.ktv.user.staff.mapper: info
+
+mybatis-plus:
+  global-config:
+    db-config:
+      id-type: assign_id           # 雪花，配合 BIGINT id
+      logic-delete-field: deleted  # 逻辑删除字段
+      logic-delete-value: 1
+      logic-not-delete-value: 0
+  configuration:
+    map-underscore-to-camel-case: true
+
+ktv:
+  jwt:
+    expire-minutes: 120
+    # 必须注入环境变量 JWT_SECRET（>= 32 字节）；IDEA 运行配置或终端 export。
+    # 缺省时会拿到字面量 "${JWT_SECRET}"（13 字节），启动即 WeakKeyException。
+    secret: ${JWT_SECRET}
+  auth:
+    user-header:
+      # 与 store/transaction 一致：只信网关注入的 X-Account-* 头，由 ktv-common 的 UserInfoInterceptor 还原身份
+      # 下游服务默认只绑 127.0.0.1
+      enabled: true
+

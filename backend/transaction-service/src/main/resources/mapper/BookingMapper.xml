@@ -1,0 +1,234 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ktv.transaction.booking.mapper.BookingMapper">
+    <select id="queryConflictCount" resultType="int">
+        SELECT COUNT(*)
+        FROM booking
+        WHERE room_id = #{roomId}
+          AND deleted = 0
+          AND (
+            booking_status IN ('CONFIRMED', 'IN_USE', 'COMPLETED')
+                OR (booking_status = 'PENDING_PAYMENT' AND expires_at > NOW())
+            )
+          AND start_time &lt; DATE_ADD(#{newEnd}, INTERVAL 3 MINUTE)
+          AND end_time &gt; DATE_SUB(#{newStart}, INTERVAL 3 MINUTE)
+    </select>
+
+    <update id="confirmPending">
+        UPDATE booking
+        SET booking_status = 'CONFIRMED',
+            expires_at     = null
+        WHERE id = #{bookingId}
+          AND booking_status = 'PENDING_PAYMENT'
+          AND deleted = 0
+    </update>
+
+    <update id="cancelPendingOrConfirmed">
+        UPDATE booking
+        SET booking_status = 'CANCELLED'
+        WHERE id = #{bookingId}
+          AND booking_status IN ('PENDING_PAYMENT', 'CONFIRMED')
+          AND deleted = 0
+    </update>
+
+    <update id="expirePending">
+        UPDATE booking
+        SET booking_status = 'EXPIRED'
+        WHERE id = #{bookingId}
+          AND booking_status = 'PENDING_PAYMENT'
+          AND expires_at &lt;= NOW()
+          AND deleted = 0
+    </update>
+
+    <update id="startConfirmed">
+        UPDATE booking
+        SET booking_status = 'IN_USE'
+        WHERE id = #{bookingId}
+          AND booking_status = 'CONFIRMED'
+          AND start_time &lt;= NOW()
+          AND end_time &gt; NOW()
+          AND deleted = 0
+    </update>
+
+    <update id="completeInUse">
+        UPDATE booking
+        SET booking_status = 'COMPLETED'
+        WHERE id = #{bookingId}
+          AND booking_status = 'IN_USE'
+          AND end_time &lt;= NOW()
+          AND deleted = 0
+    </update>
+
+    <select id="selectTimeoutCandidates" resultType="com.ktv.transaction.booking.entity.BookingDO">
+        SELECT id, room_id
+        FROM booking
+        WHERE booking_status = 'PENDING_PAYMENT'
+          AND expires_at &lt;= NOW()
+          AND deleted = 0
+        ORDER BY expires_at
+        LIMIT 100
+    </select>
+
+    <select id="selectStartCandidates" resultType="com.ktv.transaction.booking.entity.BookingDO">
+        SELECT id, room_id
+        FROM booking
+        WHERE booking_status = 'CONFIRMED'
+          AND start_time &lt;= NOW()
+          AND end_time &gt; NOW()
+          AND deleted = 0
+        ORDER BY start_time
+        LIMIT 100
+    </select>
+
+    <select id="selectEndCandidates" resultType="com.ktv.transaction.booking.entity.BookingDO">
+        SELECT id, room_id
+        FROM booking
+        WHERE booking_status = 'IN_USE'
+          AND end_time &lt;= NOW()
+          AND deleted = 0
+        ORDER BY end_time
+        LIMIT 100
+    </select>
+
+    <!-- V3 座位表重建：明确列名，口径与 queryConflictCount 一致（生效状态 + PENDING 未过期） -->
+    <select id="selectEffectiveSeats" resultType="com.ktv.transaction.booking.entity.BookingDO">
+        SELECT id, room_id, start_time, end_time, booking_status, expires_at
+        FROM booking
+        WHERE deleted = 0
+          AND (
+            booking_status IN ('CONFIRMED', 'IN_USE', 'COMPLETED')
+                OR (booking_status = 'PENDING_PAYMENT' AND expires_at > NOW())
+            )
+        ORDER BY room_id, start_time
+    </select>
+
+    <select id="queryOccupiedByRoomAndWindow"
+            resultType="com.ktv.transaction.booking.vo.OccupiedIntervalVO">
+        SELECT start_time, end_time, booking_status
+        FROM booking
+        WHERE room_id = #{roomId}
+          AND deleted = 0
+          AND (
+            booking_status IN ('CONFIRMED', 'IN_USE', 'COMPLETED')
+                OR (booking_status = 'PENDING_PAYMENT' AND expires_at > NOW())
+            )
+          AND start_time &lt; #{windowEnd}
+          AND end_time &gt; DATE_SUB(#{windowStart}, INTERVAL 3 MINUTE)
+        ORDER BY start_time
+    </select>
+
+    <select id="queryOccupiedByStoreAndWindow"
+            resultType="com.ktv.transaction.booking.entity.BookingDO">
+        SELECT room_id, start_time, end_time, booking_status
+        FROM booking
+        WHERE store_id = #{storeId}
+          AND deleted = 0
+          AND (
+            booking_status IN ('CONFIRMED', 'IN_USE', 'COMPLETED')
+                OR (booking_status = 'PENDING_PAYMENT' AND expires_at > NOW())
+            )
+          AND start_time &lt; #{windowEnd}
+          AND end_time &gt; DATE_SUB(#{windowStart}, INTERVAL 3 MINUTE)
+        ORDER BY room_id, start_time
+    </select>
+
+    <sql id="bookingQueryFilters">
+        <where>
+            b.deleted = 0
+            <if test="customerId != null">
+                AND b.customer_id = #{customerId}
+            </if>
+            <if test="storeId != null">
+                AND b.store_id = #{storeId}
+            </if>
+            <if test="status != null and status != ''">
+                AND b.booking_status = #{status}
+            </if>
+            <if test="date != null">
+                AND b.start_time &gt;= #{date}
+                AND b.start_time &lt; DATE_ADD(#{date}, INTERVAL 1 DAY)
+            </if>
+        </where>
+    </sql>
+
+    <select id="countBookingPage" resultType="long">
+        SELECT COUNT(*)
+        FROM booking b
+        <include refid="bookingQueryFilters"/>
+    </select>
+
+    <select id="selectBookingPage" resultType="com.ktv.transaction.booking.vo.BookingVO">
+        SELECT b.id             AS booking_id,
+               b.booking_no,
+               o.id             AS order_id,
+               o.order_no,
+               o.payment_status,
+               b.customer_id,
+               b.store_id,
+               b.store_name,
+               b.room_id,
+               b.room_name,
+               b.room_type_name,
+               b.set_meal_id,
+               b.set_meal_name,
+               b.package_price,
+               b.duration_minutes,
+               b.start_time,
+               b.end_time,
+               b.booking_status,
+               b.expires_at,
+               b.created_at
+        FROM booking b
+                 LEFT JOIN orders o ON o.booking_id = b.id AND o.deleted = 0
+        <include refid="bookingQueryFilters"/>
+        ORDER BY b.created_at DESC, b.id DESC
+        LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="selectBookingDetail" resultType="com.ktv.transaction.booking.vo.BookingVO">
+        SELECT b.id             AS booking_id,
+               b.booking_no,
+               o.id             AS order_id,
+               o.order_no,
+               o.payment_status,
+               b.customer_id,
+               b.store_id,
+               b.store_name,
+               b.room_id,
+               b.room_name,
+               b.room_type_name,
+               b.set_meal_id,
+               b.set_meal_name,
+               b.package_price,
+               b.duration_minutes,
+               b.start_time,
+               b.end_time,
+               b.booking_status,
+               b.expires_at,
+               b.created_at
+        FROM booking b
+                 LEFT JOIN orders o ON o.booking_id = b.id AND o.deleted = 0
+        WHERE b.id = #{bookingId}
+          AND b.deleted = 0
+    </select>
+
+    <select id="countByCustomerStatus"
+            resultType="com.ktv.transaction.booking.vo.BookingStatusCountVO">
+        SELECT COALESCE(SUM(CASE WHEN booking_status = 'PENDING_PAYMENT' THEN 1 ELSE 0 END), 0)
+                   AS pending_payment,
+               COALESCE(SUM(CASE WHEN booking_status = 'CONFIRMED' THEN 1 ELSE 0 END), 0)
+                   AS confirmed,
+               COALESCE(SUM(CASE WHEN booking_status = 'IN_USE' THEN 1 ELSE 0 END), 0)
+                   AS in_use,
+               COALESCE(SUM(CASE WHEN booking_status = 'COMPLETED' THEN 1 ELSE 0 END), 0)
+                   AS completed,
+               COALESCE(SUM(CASE WHEN booking_status = 'CANCELLED' THEN 1 ELSE 0 END), 0)
+                   AS cancelled,
+               COALESCE(SUM(CASE WHEN booking_status = 'EXPIRED' THEN 1 ELSE 0 END), 0)
+                   AS expired
+        FROM booking
+        WHERE customer_id = #{customerId}
+          AND deleted = 0
+    </select>
+</mapper>

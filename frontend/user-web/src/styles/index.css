@@ -1,0 +1,96 @@
+:root {
+  /* M4-18 统一色板（契约 §三）：六页只引用这些 token，禁止各页写死品牌色 */
+  --brand-green: #22c55e;
+  --brand-green-deep: #16a34a;
+  --brand-green-soft: #eaf9ee;
+  --price-orange: #ff7a00;
+  --price-orange-soft: #fff4e5;
+  --text-main: #1f2329;
+  --text-sub: #8a8f99;
+  --page-bg: #f5f6f7;
+
+  /* 品牌绿：沿用原型（浅绿渐变 + 深绿文字） */
+  --ktv-brand: var(--brand-green-deep);
+  --ktv-brand-deep: var(--brand-green-deep);
+  --ktv-gradient: linear-gradient(180deg, #e8fbdc 0%, #c3f2a6 55%, #f7f8fa 100%);
+  --ktv-gradient-btn: linear-gradient(90deg, #d7f9b8 0%, #a8ef86 100%);
+  --ktv-color-text: var(--text-main);
+  --ktv-color-text-weak: var(--text-sub);
+  --ktv-color-bg: var(--page-bg);
+  --ktv-color-border: #ebedf0;
+  --ktv-radius: 12px;
+
+  /* Vant 主色统一到品牌绿 */
+  --van-primary-color: var(--brand-green-deep);
+  color-scheme: light;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--ktv-color-bg);
+  color: var(--ktv-color-text);
+  font-family: -apple-system, BlinkMacSystemFont, 'Helvetica Neue', Helvetica,
+    'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
+  font-size: 14px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  -webkit-text-size-adjust: 100%;
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.ktv-page {
+  min-height: 100%;
+}
+
+/* 顶部品牌渐变区：首页与门店列表共用的"原型气质" */
+.ktv-hero {
+  padding: 12px 12px 16px;
+  background: var(--ktv-gradient);
+}
+
+.ktv-section {
+  margin: 12px 12px 0;
+}
+
+.ktv-section__title {
+  margin: 0 0 8px 4px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ktv-color-text-weak);
+}
+
+.ktv-card {
+  background: #fff;
+  border-radius: var(--ktv-radius);
+}
+
+/* 原型里的绿色主按钮（浅绿渐变 + 深绿字） */
+.ktv-btn-brand {
+  border: none;
+  background: var(--ktv-gradient-btn);
+  color: #1f5314;
+  font-weight: 600;
+}
+
+/*
+ * 桌面端说明（M3-08）：
+ * 页面按 375 基准做 px→vw，浏览器窗口一放大，所有尺寸按视口宽度等比放大，这是 vw 方案的预期行为。
+ * 曾尝试给 #app 加 max-width:430px 的"手机壳"，实测无效：
+ * 容器虽被限制到 430px，内部 vw 仍按 1200px 视口换算（1 设计 px ≈ 3.2 真实 px），内容会撑破壳子。
+ * 要真正做桌面适配，需要把 vw 换成 rem + 根字号上限（全局改造），不在本任务范围。
+ * 验收口径：DevTools 选 iPhone 375 视口，或真机。
+ */

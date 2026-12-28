@@ -1,0 +1,26 @@
+# 依赖与产物
+node_modules/
+dist/
+dist-ssr/
+.vite/
+*.tsbuildinfo
+
+# 本地私有配置：真实密钥/令牌只允许放这里，禁止提交（AGENTS §11.5 / 红线 R-07）
+.env.local
+.env.*.local
+*.local
+
+# 三套环境文件只有非敏感配置（标题、baseURL、mock 开关），必须入库；
+# 显式反忽略，防止将来仓库根的 .gitignore 用 `.env*` 一刀切把它们挡掉
+!.env.development
+!.env.test
+!.env.production
+!.env.example
+
+# 编辑器与系统
+.DS_Store
+Thumbs.db
+*.log
+.idea/
+.vscode/*
+!.vscode/extensions.json

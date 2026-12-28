@@ -1,0 +1,543 @@
+/* 管理端视觉规范（docs/design/admin-web-style.md）——Quiet Operations，克制优先 */
+@font-face {
+  font-family: 'Instrument Sans';
+  src: url('../assets/fonts/InstrumentSans-Variable.ttf') format('truetype');
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root {
+  /* 背景与表面 */
+  --bg-page: #F5F5F7;
+  --bg-card: #FFFFFF;
+  --bg-hover: #FAFAFC;
+  --bg-sidebar: #FFFFFF;
+
+  /* 文字 */
+  --text-primary: #1D1D1F;
+  --text-secondary: #6E6E73;
+  --text-tertiary: #86868B;
+
+  /* 分割线与边框 */
+  --border: rgba(0, 0, 0, 0.08);
+  --border-strong: rgba(0, 0, 0, 0.12);
+
+  /* 主色与状态 */
+  --accent: #0071E3;
+  --accent-hover: #0077ED;
+  --success: #34C759;
+  --danger: #FF3B30;
+  --warning: #FF9F0A;
+
+  /* 圆角 */
+  --radius-card: 16px;
+  --radius-input: 10px;
+  --radius-btn: 980px;
+
+  /* 阴影：只有两档，禁止堆叠 */
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.04);
+  --shadow-pop: 0 8px 24px rgba(0, 0, 0, 0.08);
+
+  /* 间距：8pt 栅格 */
+  --space-1: 8px;
+  --space-2: 16px;
+  --space-3: 24px;
+  --space-4: 32px;
+
+  /* 字体：英文/数字自托管 Instrument Sans，中文正文 Microsoft YaHei */
+  --font: 'Instrument Sans', 'Microsoft YaHei', 'Helvetica Neue', Arial, sans-serif;
+  --mono: 'SF Mono', 'JetBrains Mono', Consolas, monospace;
+
+  /* Element Plus 映射 */
+  --el-color-primary: var(--accent);
+  --el-color-primary-light-3: #4A9EF0;
+  --el-color-primary-light-5: #80BCF5;
+  --el-color-primary-light-7: #B3D8FA;
+  --el-color-primary-light-8: #CCE5FC;
+  --el-color-primary-light-9: #E6F1FE;
+  --el-color-primary-dark-2: #005BB5;
+  --el-color-success: var(--success);
+  --el-color-danger: var(--danger);
+  --el-color-warning: var(--warning);
+  --el-text-color-primary: var(--text-primary);
+  --el-text-color-regular: #424245;
+  --el-text-color-secondary: var(--text-secondary);
+  --el-text-color-placeholder: var(--text-tertiary);
+  --el-border-color: var(--border);
+  --el-border-color-light: rgba(0, 0, 0, 0.06);
+  --el-border-color-lighter: rgba(0, 0, 0, 0.04);
+  --el-border-radius-base: var(--radius-input);
+  --el-border-radius-small: 8px;
+  --el-font-family: var(--font);
+  --el-bg-color-page: var(--bg-page);
+  --el-fill-color-blank: var(--bg-card);
+  --el-component-size: 40px;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  font-family: var(--font);
+  font-size: 15px;
+  color: var(--text-primary);
+  background-color: var(--bg-page);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+/* ---------- 卡片：去 border，只留 shadow ---------- */
+.el-card {
+  border: none;
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-card);
+  overflow: hidden;
+}
+
+.el-card__header {
+  padding: var(--space-3);
+  border-bottom: 1px solid var(--border);
+  color: var(--text-primary);
+}
+
+.el-card__body {
+  padding: var(--space-3);
+}
+
+/* ---------- 按钮：胶囊 / 40px / 无阴影 ---------- */
+.el-button {
+  border-radius: var(--radius-btn);
+  font-weight: 500;
+}
+
+.el-button:not(.is-link):not(.is-text) {
+  height: 40px;
+  padding: 0 20px;
+  border-radius: var(--radius-btn);
+}
+
+.el-button--default {
+  border: 1px solid var(--border-strong);
+  color: var(--text-primary);
+  background: var(--bg-card);
+}
+
+.el-button--primary {
+  --el-button-hover-bg-color: var(--accent-hover);
+  --el-button-active-bg-color: #0062C4;
+  border: 1px solid transparent;
+  box-shadow: none;
+}
+
+.el-button.is-link {
+  font-weight: 500;
+}
+
+/* ---------- 输入：40px / 10px 圆角 ---------- */
+.el-input__wrapper,
+.el-select__wrapper,
+.el-textarea__inner {
+  border-radius: var(--radius-input);
+  box-shadow: 0 0 0 1px var(--border) inset;
+  transition: box-shadow 150ms ease-out;
+}
+
+.el-input__wrapper:hover,
+.el-select__wrapper:hover,
+.el-textarea__inner:hover {
+  box-shadow: 0 0 0 1px var(--border-strong) inset;
+}
+
+.el-input__wrapper.is-focus,
+.el-select__wrapper.is-focused,
+.el-textarea__inner:focus {
+  box-shadow: 0 0 0 1px var(--accent) inset;
+}
+
+/* ---------- 表单 ---------- */
+.el-form-item {
+  margin-bottom: 20px;
+}
+
+.el-form .el-form-item__label {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+
+.el-form .el-form-item.is-error {
+  margin-bottom: 8px;
+}
+
+.el-form .el-form-item__error {
+  position: static;
+  margin-top: 4px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--danger);
+}
+
+.el-form .el-form-item.is-error .el-input__wrapper,
+.el-form .el-form-item.is-error .el-select__wrapper,
+.el-form .el-form-item.is-error .el-textarea__inner,
+.el-form .el-form-item.is-error .el-input-number .el-input__wrapper {
+  box-shadow: 0 0 0 1px rgba(255, 59, 48, 0.45) inset;
+}
+
+.el-form .el-form-item.is-error .el-input__wrapper.is-focus,
+.el-form .el-form-item.is-error .el-select__wrapper.is-focused {
+  box-shadow: 0 0 0 1px rgba(255, 59, 48, 0.7) inset;
+}
+
+/* ---------- 表格：无竖线 / 行高 56 / 无斑马纹 ---------- */
+.el-table {
+  --el-table-border-color: var(--border);
+  --el-table-header-bg-color: var(--bg-card);
+  --el-table-row-hover-bg-color: var(--bg-hover);
+  --el-table-text-color: #424245;
+}
+
+.el-table th.el-table__cell {
+  height: 48px;
+  padding: 0 12px;
+  background-color: var(--bg-card);
+  color: var(--text-secondary);
+  font-size: 13px;
+  font-weight: 500;
+  border-bottom: 1px solid var(--border);
+}
+
+.el-table td.el-table__cell {
+  height: 64px;
+  padding: 0 12px;
+  font-size: 14px;
+  line-height: 20px;
+  border-bottom: 1px solid var(--border);
+}
+
+/* 数字列：等宽数字，右对齐由列自身控制 */
+.num {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: 'tnum' 1;
+}
+
+.el-table--striped .el-table__body tr.el-table__row--striped td.el-table__cell {
+  background: transparent;
+}
+
+.el-table--border .el-table__cell {
+  border-right: none;
+}
+
+.el-table::before,
+.el-table__inner-wrapper::before {
+  display: none;
+}
+
+/* ---------- 弹窗 ---------- */
+.el-dialog {
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-pop);
+  padding: 8px 0;
+}
+
+.el-dialog__header {
+  padding: var(--space-3) var(--space-3) var(--space-1);
+}
+
+.el-dialog__title {
+  font-size: 17px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.el-dialog__body {
+  padding: var(--space-2) var(--space-3);
+}
+
+.el-dialog__footer {
+  padding: var(--space-1) var(--space-3) var(--space-3);
+}
+
+.el-message-box {
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-pop);
+}
+
+/* ---------- 反馈 / 其他 ---------- */
+.el-message {
+  padding: 12px 16px;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: var(--shadow-pop);
+}
+
+.el-message .el-message__content {
+  color: var(--text-primary);
+  font-size: 13px;
+}
+
+.el-message .el-message__icon {
+  color: var(--danger);
+}
+
+.el-message-fade-enter-active,
+.el-message-fade-leave-active {
+  transition-duration: 150ms;
+  transition-timing-function: ease-out;
+}
+
+.el-empty__description p {
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.el-pagination {
+  --el-pagination-button-bg-color: transparent;
+  font-variant-numeric: tabular-nums;
+}
+
+.el-tag {
+  border-radius: 980px;
+  border-color: transparent;
+}
+
+.el-tag.el-tag--success {
+  --el-tag-bg-color: rgba(52, 199, 89, 0.12);
+  --el-tag-text-color: #248A3D;
+  --el-tag-border-color: transparent;
+}
+
+.el-tag.el-tag--info {
+  --el-tag-bg-color: rgba(110, 110, 115, 0.12);
+  --el-tag-text-color: var(--text-secondary);
+  --el-tag-border-color: transparent;
+}
+
+.el-tag.el-tag--danger {
+  --el-tag-bg-color: rgba(255, 59, 48, 0.12);
+  --el-tag-text-color: #D70015;
+  --el-tag-border-color: transparent;
+}
+
+/* ---------- 页面通用布局 ---------- */
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+  max-width: 1440px;
+  margin: 0 auto;
+  animation: ktv-fade-up 160ms ease-out both;
+}
+
+.page-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 24px;
+}
+
+.page-title {
+  margin: 0;
+  font-size: 30px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  color: var(--text-primary);
+}
+
+.page-subtitle {
+  margin: 8px 0 0;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+/* 列表卡片与筛选区（v1.4 精度） */
+.list-card {
+  border: none;
+  box-shadow: none;
+}
+
+.filter-panel {
+  margin-bottom: 20px;
+  padding: 16px 16px 0;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--bg-card);
+}
+
+.filter-panel .filter-bar {
+  margin-bottom: 0;
+}
+
+/* 数字/操作列不换行，避免电话与按钮折行 */
+.el-table td.num .cell,
+.el-table td.ops-col .cell {
+  white-space: nowrap;
+}
+
+/* M4 只读交易表：Element Plus 默认 .cell 左右 12px 与 td 的 12px 叠加，
+   内容区被压到过窄；保留一层 12px 即可 */
+.trade-table .el-table__cell .cell {
+  padding-left: 0;
+  padding-right: 0;
+}
+
+/* 弹窗分组 */
+.page-dialog .el-dialog__title {
+  font-size: 20px;
+}
+
+/* 详情 Drawer（只读列表） */
+.detail-drawer .el-drawer__header {
+  margin-bottom: 0;
+  padding: 24px 24px 16px;
+}
+
+.detail-drawer .el-drawer__title {
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  color: var(--text-primary);
+}
+
+.detail-drawer .el-drawer__body {
+  padding: 0 24px 24px;
+}
+
+.detail-drawer .el-descriptions__label {
+  width: 96px;
+  color: var(--text-secondary);
+  font-weight: 400;
+}
+
+.detail-drawer .el-descriptions__content {
+  color: var(--text-primary);
+}
+
+.form-section + .form-section {
+  margin-top: 24px;
+}
+
+.form-section-title {
+  margin: 0 0 16px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+
+/* 状态：圆点 + 文字 */
+.status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.status-dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+}
+
+.dot-green {
+  background: var(--success);
+}
+
+.dot-gray {
+  background: var(--text-tertiary);
+}
+
+.dot-orange {
+  background: var(--warning);
+}
+
+.dot-blue {
+  background: var(--accent);
+}
+
+.dot-red {
+  background: var(--danger);
+}
+
+.card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.card-title {
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  color: var(--text-primary);
+}
+
+.toolbar-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.filter-bar {
+  margin-bottom: 6px;
+}
+
+.table-pager {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 30px;
+}
+
+.muted {
+  color: var(--text-tertiary);
+  font-size: 12px;
+}
+
+.form-tip {
+  width: 100%;
+  color: var(--text-tertiary);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.cell-strong {
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+/* 主内容一次性入场：160ms / 6px fade-up */
+@keyframes ktv-fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .page {
+    animation: none;
+  }
+}

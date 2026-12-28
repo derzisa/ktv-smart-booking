@@ -1,0 +1,39 @@
+server:
+  port: 8084
+  # 默认只绑回环：内部接口（transaction /internal/ai/**）不暴露公网；容器内用 KTV_BIND_ADDRESS=0.0.0.0 放开
+  address: ${KTV_BIND_ADDRESS:127.0.0.1}
+spring:
+  application:
+    name: ai-assistant-service
+  cloud:
+    nacos:
+      server-addr: 127.0.0.1:8848
+      discovery:
+        # 必须与 server.address 一致：否则绑回环后 Nacos 仍注册网卡 IP，网关 lb 连不上（503）
+        ip: ${KTV_BIND_ADDRESS:127.0.0.1}
+  data:
+    redis:
+      # 会话 / pending / 取消标记 / 限流共用 Redis（key 与 TTL 与 M7 一致）
+      host: ${REDIS_HOST:127.0.0.1}
+      port: ${REDIS_PORT:6379}
+      timeout: ${REDIS_TIMEOUT:1000ms}
+      connect-timeout: ${REDIS_CONNECT_TIMEOUT:500ms}
+  ai:
+    # M7 AI 智能预约助手（ADR-010）：OpenAI 兼容协议；真实 key/BaseURL/模型 ID 只走 env，禁止入库（R-07）
+    # 占位 key=disabled 只为避免缺 key 启动失败；默认 ktv.ai.enabled=false 不创建 ChatClient、不调用模型
+    openai:
+      api-key: ${AI_API_KEY:disabled}
+      chat:
+        base-url: ${AI_BASE_URL:https://api.deepseek.com}
+        model: ${AI_MODEL:deepseek-chat}
+        options:
+          temperature: 0.2
+          max-tokens: 1500
+    # Spring AI 默认重试 10 次（单次硬超时 60s 改不动），必须压成 1 次
+    retry:
+      max-attempts: 1
+
+ktv:
+  ai:
+    # AI 总开关：默认 false（不创建 ChatClient/AI Bean、不连外部模型）
+    enabled: ${KTV_AI_ENABLED:false}

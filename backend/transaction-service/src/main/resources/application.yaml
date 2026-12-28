@@ -1,0 +1,98 @@
+server:
+  port: 8083
+  # 默认只绑回环：绕过网关直连下游伪造身份头不成立；容器内用 KTV_BIND_ADDRESS=0.0.0.0 放开
+  address: ${KTV_BIND_ADDRESS:127.0.0.1}
+spring:
+  application:
+    name: transaction-service
+  cloud:
+    nacos:
+      server-addr: 127.0.0.1:8848
+      discovery:
+        # 必须与 server.address 一致：否则绑回环后 Nacos 仍注册网卡 IP，网关 lb 连不上（503）
+        ip: ${KTV_BIND_ADDRESS:127.0.0.1}
+  datasource:
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    url: jdbc:mysql://127.0.0.1:3306/ktv_transaction_db?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true
+    username: root
+    password: ${MYSQL_PASSWORD}
+    hikari:
+      minimum-idle: 1
+      maximum-pool-size: 5
+      connection-timeout: 3000
+  data:
+    redis:
+      # V2 按房锁 / V3 座位表共用的 Redis 地址；db 且 guard 模式不会真正连接
+      host: ${REDIS_HOST:127.0.0.1}
+      port: ${REDIS_PORT:6379}
+      # 连接/命令超时压短：Redis 不可用时尽快 fail-open 回 DB 路径，不拖慢下单
+      timeout: ${REDIS_TIMEOUT:1000ms}
+      connect-timeout: ${REDIS_CONNECT_TIMEOUT:500ms}
+  rabbitmq:
+    # 超时关单 MQ：连接参数全部走环境变量；默认开关 false 不建立连接
+    host: ${RABBITMQ_HOST:127.0.0.1}
+    port: ${RABBITMQ_PORT:5672}
+    username: ${RABBITMQ_USERNAME:guest}
+    password: ${RABBITMQ_PASSWORD:guest}
+    virtual-host: ${RABBITMQ_VHOST:/}
+    # 连接超时压短：MQ 不可用时尽快失败，不拖住启动
+    connection-timeout: ${RABBITMQ_CONNECTION_TIMEOUT:2s}
+    # 发布端可靠性：correlated confirm + returns；mandatory=true 让不可路由消息回调 returns
+    publisher-confirm-type: correlated
+    publisher-returns: true
+    template:
+      mandatory: true
+    listener:
+      simple:
+        # 消费端手动 ack（每条分支必须 ack/nack），prefetch=1 避免单消费者堆积未确认消息
+        acknowledge-mode: manual
+        prefetch: 1
+        # 不设置 auto-startup：超时关单与 V4 落库是两个独立 MQ 开关，不能互相绑定；
+        # 由各自 @ConditionalOnProperty 条件装配决定监听器是否存在，两开关全关时无监听器、不连 MQ
+
+# AI 模块（含 spring.ai.* / ktv.ai.enabled）已迁移到独立 ai-assistant-service（8084）
+
+booking:
+  lock:
+    # guard：默认，不启用 Redisson，直接走 MySQL Guard（回滚开关）
+    # redisson：先抢按房 Redisson 锁再进 Guard 事务；Redis 故障自动 fail-open 回 Guard
+    mode: ${BOOKING_LOCK_MODE:guard}
+  seat:
+    # db：默认，不碰座位表，DB 冲突 SQL 独立判定（回滚开关）
+    # lua：Lua 先裁并占位，DB 仍做最终终审；冲突快速返回 40901
+    mode: ${BOOKING_SEAT_MODE:db}
+    # 临时 hold 存活秒数：进程崩溃/未释放时靠它自动过期，不永久挡位
+    hold-ttl-seconds: ${BOOKING_SEAT_HOLD_TTL_SECONDS:30}
+    # 启动时是否从 DB 重建座位表（默认 false；开启前需先切到非 db 模式）
+    rebuild-on-startup: ${BOOKING_SEAT_REBUILD_ON_STARTUP:false}
+  timeout:
+    mq:
+      # false（默认）：纯 30s 扫描兜底，不连 MQ（回滚开关）
+      # true：MQ 延迟消息主路 + 30s 扫描兜底
+      enabled: ${BOOKING_TIMEOUT_MQ_ENABLED:false}
+      # 延迟队列级 TTL（毫秒），默认 15 分钟；队列建过后 x-message-ttl 不可改，
+      # 本地改短 TTL 需先删队列或换队列名后重启
+      delay-ms: ${BOOKING_TIMEOUT_MQ_DELAY_MS:900000}
+      # 消费失败最大重试次数（默认 3；总尝试次数 = 1 次首投 + 最多 max-retries 次重试）
+      max-retries: ${BOOKING_TIMEOUT_MQ_MAX_RETRIES:3}
+  persist:
+    # sync（默认）：同步落库，行为与 V3 完全一致（回滚开关）
+    # async：MQ 异步落库
+    mode: ${BOOKING_PERSIST_MODE:sync}
+    # async 下 Lua hold 存活秒数（比同步 30s 长，覆盖 MQ 排队+消费+重试）
+    async-hold-ttl-seconds: ${BOOKING_PERSIST_ASYNC_HOLD_TTL_SECONDS:60}
+    mq:
+      # V4 MQ 独立开关：false 不声明/不监听/不发布；回滚顺序：先切 mode=sync 排空队列，再关本开关
+      enabled: ${BOOKING_PERSIST_MQ_ENABLED:false}
+      max-retries: ${BOOKING_PERSIST_MQ_MAX_RETRIES:3}
+
+mybatis-plus:
+  global-config:
+    db-config:
+      id-type: assign_id
+      logic-delete-field: deleted
+      logic-delete-value: 1
+      logic-not-delete-value: 0
+  configuration:
+    map-underscore-to-camel-case: true
+  mapper-locations: classpath*:/mapper/**/*.xml

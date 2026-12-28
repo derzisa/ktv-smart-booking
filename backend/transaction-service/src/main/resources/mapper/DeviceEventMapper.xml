@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ktv.transaction.device.mapper.DeviceEventMapper">
+
+    <sql id="deviceEventQueryFilters">
+        <where>
+            e.deleted = 0
+            AND b.deleted = 0
+            <if test="customerId != null">
+                AND b.customer_id = #{customerId}
+            </if>
+            <if test="storeId != null">
+                AND b.store_id = #{storeId}
+            </if>
+            <if test="bookingId != null">
+                AND e.booking_id = #{bookingId}
+            </if>
+        </where>
+    </sql>
+
+    <select id="selectDeviceEventList" resultType="com.ktv.transaction.device.vo.DeviceEventVO">
+        SELECT e.id,
+               e.booking_id,
+               b.booking_no,
+               e.room_id,
+               b.room_name,
+               e.event_type,
+               e.event_status,
+               e.occurred_at
+        FROM device_event e
+                 JOIN booking b ON b.id = e.booking_id
+        <include refid="deviceEventQueryFilters"/>
+        ORDER BY e.occurred_at DESC, e.id DESC
+    </select>
+
+    <insert id="insertOpenDoorEvent">
+        INSERT INTO device_event (id, booking_id, room_id, event_type, event_status,
+                                  idempotency_key, occurred_at, deleted)
+        VALUES (#{id}, #{bookingId}, #{roomId}, 'OPEN_DOOR', 'SUCCESS',
+                #{idempotencyKey}, NOW(), 0)
+    </insert>
+</mapper>

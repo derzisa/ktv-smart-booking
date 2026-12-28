@@ -1,0 +1,36 @@
+server:
+  port: 8081
+  # 默认只绑回环：绕过网关直连下游伪造身份头不成立；容器内用 KTV_BIND_ADDRESS=0.0.0.0 放开
+  address: ${KTV_BIND_ADDRESS:127.0.0.1}
+spring:
+  application:
+    name: store-service
+  cloud:
+    nacos:
+      server-addr: 127.0.0.1:8848
+      discovery:
+        # 必须与 server.address 一致：否则绑回环后 Nacos 仍注册网卡 IP，网关 lb 连不上（503）
+        ip: ${KTV_BIND_ADDRESS:127.0.0.1}
+  datasource:
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    url: jdbc:mysql://127.0.0.1:3306/ktv_store_db?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true
+    username: root
+    password: ${MYSQL_PASSWORD}
+    hikari:
+      minimum-idle: 1
+      maximum-pool-size: 5
+      connection-timeout: 3000
+
+logging:
+  level:
+    com.ktv.store.store.mapper: debug
+
+mybatis-plus:
+  global-config:
+    db-config:
+      id-type: assign_id           # 雪花，配合 BIGINT id
+      logic-delete-field: deleted  # 逻辑删除字段
+      logic-delete-value: 1
+      logic-not-delete-value: 0
+  configuration:
+    map-underscore-to-camel-case: true

@@ -1,0 +1,4 @@
+com.ktv.common.config.JacksonConfig
+com.ktv.common.config.MybatisPlusConfig
+com.ktv.common.auth.AuthAutoConfiguration
+com.ktv.common.web.CommonWebAutoConfiguration

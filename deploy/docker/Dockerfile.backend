@@ -1,0 +1,19 @@
+# M5-02 后端镜像：多阶段构建，镜像内只保留可执行 jar，不跑源码热更新。
+# 4 个服务共用该 Dockerfile，用 build arg MODULE 选择模块；builder 阶段相同，可复用层缓存。
+
+FROM maven:3.9.11-eclipse-temurin-21 AS builder
+WORKDIR /build
+
+# 先整体拷入后端（target/ 会被 mvn 覆盖），一次构建出全部 4 个可执行 jar
+COPY backend/ ./
+# .m2 用 BuildKit cache：重复构建不再重新下载 Maven 依赖
+RUN --mount=type=cache,target=/root/.m2 mvn -B -q -DskipTests package
+
+FROM eclipse-temurin:21-jre
+ARG MODULE
+ENV TZ=Asia/Shanghai
+
+WORKDIR /app
+COPY --from=builder /build/${MODULE}/target/*.jar /app/app.jar
+
+ENTRYPOINT ["java", "-jar", "/app/app.jar"]

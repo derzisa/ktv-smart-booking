@@ -1,0 +1,99 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd" >
+<mapper namespace="com.ktv.transaction.order.mapper.OrderMapper">
+
+
+    <update id="markPaid">
+        UPDATE orders
+        SET payment_status = 'PAID',
+            paid_amount    = payable_amount,
+            paid_at        = now()
+        WHERE id = #{orderId}
+          AND payment_status = 'PENDING_PAYMENT'
+          AND expires_at > now()
+          AND deleted = 0
+    </update>
+
+    <update id="closePendingOrderByBookingId">
+        UPDATE orders
+        SET payment_status = 'CLOSED'
+        WHERE booking_id = #{bookingId}
+          AND payment_status = 'PENDING_PAYMENT'
+          AND deleted = 0
+    </update>
+
+    <sql id="orderQueryFilters">
+        <where>
+            o.deleted = 0
+            AND b.deleted = 0
+            <if test="customerId != null">
+                AND o.customer_id = #{customerId}
+            </if>
+            <if test="storeId != null">
+                AND b.store_id = #{storeId}
+            </if>
+            <if test="paymentStatus != null and paymentStatus != ''">
+                AND o.payment_status = #{paymentStatus}
+            </if>
+        </where>
+    </sql>
+
+    <select id="countOrderPage" resultType="long">
+        SELECT COUNT(*)
+        FROM orders o
+                 JOIN booking b ON b.id = o.booking_id
+        <include refid="orderQueryFilters"/>
+    </select>
+
+    <select id="selectOrderPage" resultType="com.ktv.transaction.order.vo.OrderVO">
+        SELECT o.id             AS order_id,
+               o.order_no,
+               o.booking_id,
+               b.booking_no,
+               b.store_id,
+               b.store_name,
+               b.room_name,
+               b.set_meal_name,
+               b.start_time,
+               b.end_time,
+               o.total_amount,
+               o.payable_amount,
+               o.paid_amount,
+               o.payment_status,
+               o.payment_channel,
+               o.expires_at,
+               o.paid_at,
+               o.created_at
+        FROM orders o
+                 JOIN booking b ON b.id = o.booking_id
+        <include refid="orderQueryFilters"/>
+        ORDER BY o.created_at DESC, o.id DESC
+        LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="selectOrderDetail" resultType="com.ktv.transaction.order.vo.OrderVO">
+        SELECT o.id             AS order_id,
+               o.order_no,
+               o.booking_id,
+               b.booking_no,
+               b.store_id,
+               b.store_name,
+               b.room_name,
+               b.set_meal_name,
+               b.start_time,
+               b.end_time,
+               o.total_amount,
+               o.payable_amount,
+               o.paid_amount,
+               o.payment_status,
+               o.payment_channel,
+               o.expires_at,
+               o.paid_at,
+               o.created_at
+        FROM orders o
+                 JOIN booking b ON b.id = o.booking_id
+        WHERE o.id = #{orderId}
+          AND o.deleted = 0
+          AND b.deleted = 0
+    </select>
+</mapper>

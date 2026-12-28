@@ -1,0 +1,48 @@
+server:
+  port: 9000
+  # 默认只绑回环：绕过网关直连下游伪造身份头不成立；容器内用 KTV_BIND_ADDRESS=0.0.0.0 放开
+  address: ${KTV_BIND_ADDRESS:127.0.0.1}
+spring:
+  application:
+    name: ktv-gateway
+  cloud:
+    nacos:
+      server-addr: 127.0.0.1:8848
+      discovery:
+        # 必须与 server.address 一致：否则绑回环后 Nacos 仍注册网卡 IP，网关 lb 连不上（503）
+        ip: ${KTV_BIND_ADDRESS:127.0.0.1}
+    gateway:
+      server:
+        webflux:
+          routes:
+            - id: user-service            # 登录/顾客/员工管理
+              uri: lb://user-service
+              predicates:
+                - Path=/api/auth/**,/api/customers/**,/api/staff/**
+            - id: transaction-service    # 预约/订单/设备事件（/api/ai/** 已切到 ai-assistant-service）
+              uri: lb://transaction-service
+              predicates:
+                - Path=/api/bookings/**,/api/orders/**,/api/device-events/**
+            - id: ai-assistant-service   # AI 智能预约助手（独立微服务 8084；必须登录，不进 exclude-paths）
+              uri: lb://ai-assistant-service
+              predicates:
+                - Path=/api/ai/**
+            - id: store-service          # 路由标识，随便起但要唯一
+              uri: lb://store-service    # 负载均衡到 Nacos 里的 store-service
+              predicates:
+                - Path=/api/stores/**,/api/room-types/**,/api/rooms/**,/api/packages/**
+
+ktv:
+  jwt:
+    expire-minutes: 120
+    # 网关验签同样需要 JWT_SECRET，启动时必须注入（>= 32 字节）
+    secret: ${JWT_SECRET}
+  auth:
+    exclude-paths:
+      - "* /api/auth/**"
+      - "GET /api/stores/**"
+      - "GET /api/room-types/**"
+      - "GET /api/rooms/**"
+      - "GET /api/packages/**"
+      - "GET /api/bookings/room-realtime"
+      - "GET /api/bookings/room-realtime/**"

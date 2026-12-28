@@ -1,0 +1,4 @@
+# M5-02 MySQL 镜像：固定 8.4.7 基础镜像，只额外内置 mysql 客户端字符集配置。
+# 直接用 bind mount 挂 .cnf 会被 MySQL 以 "world-writable" 忽略，所以 COPY 进镜像。
+FROM mysql:8.4.7
+COPY deploy/docker/mysql-client.cnf /etc/mysql/conf.d/zz-client-charset.cnf
