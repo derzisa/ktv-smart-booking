@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: KTV 预约平台 API（phase 1）
-  version: 4.4.0
+  version: 4.5.0
   description: |
     phase 1 全量契约：认证、门店域、用户域、预约/订单/模拟支付/设备事件。
     响应三字段 {code,message,data}；code=0 成功；Long ID 序列化为字符串；
@@ -288,6 +288,10 @@ paths:
           in: query
           schema: { type: string }
           description: 城市模糊筛选
+        - name: district
+          in: query
+          schema: { type: string }
+          description: 区县精确筛选（与 city/name/address/status/keyword 为 AND；H5 选项来自 /api/stores/regions）
         - name: name
           in: query
           schema: { type: string }
@@ -336,6 +340,29 @@ paths:
         '200': { $ref: '#/components/responses/OkNull' }
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
+  /api/stores/regions:
+    get:
+      tags: [store]
+      summary: 门店省市区去重列表（H5 城市/区县筛选）
+      operationId: listStoreRegions
+      parameters:
+        - name: status
+          in: query
+          schema: { type: string, enum: [OPEN, CLOSED] }
+          description: 按营业状态过滤（H5 传 OPEN）；不传则返回全部门店的区域去重结果
+      responses:
+        '200':
+          description: 去重后的省/市/区县列表（按 province、city、district 升序）
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ResultBase'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: { $ref: '#/components/schemas/StoreRegionVO' }
   /api/stores/{id}:
     get:
       tags: [store]
@@ -1611,6 +1638,14 @@ components:
         openTime: { type: string, description: 营业开始 HH:mm }
         closeTime: { type: string, description: 营业结束 HH:mm；小于 openTime 表示至次日 }
         contactNumber: { type: string }
+    StoreRegionVO:
+      type: object
+      description: 门店表中的省/市/区县去重项（来自 /api/stores/regions；不单独建区域表）
+      properties:
+        province: { type: string }
+        city: { type: string }
+        district: { type: string }
+      required: [province, city, district]
     RoomVO:
       type: object
       properties:
