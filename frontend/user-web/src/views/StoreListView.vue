@@ -511,12 +511,12 @@ function callStore(store: StoreVO): void {
   window.location.href = `tel:${store.contactNumber}`
 }
 
-// 「智能预约」悬浮胶囊：滚动右滑收起（露左端 48px 图标），停止滚动 240ms 滑回
-// 取舍说明：按设计定稿位置固定右下、不做碰撞上移（用户已确认中间停住可局部压住卡片底部，首屏/底部靠留白避让）
-const FAB_SCROLL_DEBOUNCE_MS = 240
-const FAB_SCROLL_THRESHOLD_PX = 6
+// 「智能预约」悬浮胶囊：滚动累计 ≥8px 右滑收起（露左端 48px 图标），真正停滚 400ms 后平滑展开一次
+// 位置固定在 TabBar 上方（不做碰撞上移）；持续滚动只保持收起不反向，避免小幅滑动/短间隔滚动抽搐
+const FAB_SCROLL_THRESHOLD_PX = 8
+const FAB_IDLE_EXPAND_DELAY_MS = 400
 const fabCollapsed = ref(false)
-let fabStopTimer: ReturnType<typeof setTimeout> | null = null
+let fabIdleTimer: ReturnType<typeof setTimeout> | null = null
 let fabLastY = 0
 let fabMoved = 0
 
@@ -528,18 +528,24 @@ function onWindowScroll(): void {
   const y = readWindowY()
   fabMoved += Math.abs(y - fabLastY)
   fabLastY = y
-  if (fabMoved >= FAB_SCROLL_THRESHOLD_PX && !fabCollapsed.value) {
-    fabCollapsed.value = true
+  if (fabMoved >= FAB_SCROLL_THRESHOLD_PX) {
+    if (!fabCollapsed.value) {
+      fabCollapsed.value = true
+    }
+    // 消费掉已触发位移，防止累计残留导致展开后被轻微惯性余波立即再次收起
+    fabMoved = 0
   }
-  if (fabStopTimer !== null) {
-    clearTimeout(fabStopTimer)
+  if (fabIdleTimer !== null) {
+    clearTimeout(fabIdleTimer)
   }
-  fabStopTimer = setTimeout(() => {
-    fabStopTimer = null
+  fabIdleTimer = setTimeout(() => {
+    fabIdleTimer = null
     fabMoved = 0
     fabLastY = readWindowY()
-    fabCollapsed.value = false
-  }, FAB_SCROLL_DEBOUNCE_MS)
+    if (fabCollapsed.value) {
+      fabCollapsed.value = false
+    }
+  }, FAB_IDLE_EXPAND_DELAY_MS)
 }
 
 onMounted(() => {
@@ -557,9 +563,9 @@ onBeforeUnmount(() => {
   unmounted = true
   listSeq += 1
   window.removeEventListener('scroll', onWindowScroll)
-  if (fabStopTimer !== null) {
-    clearTimeout(fabStopTimer)
-    fabStopTimer = null
+  if (fabIdleTimer !== null) {
+    clearTimeout(fabIdleTimer)
+    fabIdleTimer = null
   }
 })
 </script>
@@ -822,7 +828,7 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   gap: 8px;
-  margin-top: 12px;
+  margin-top: 10px;
   height: 54px;
   background: #fff;
   border: 1px solid var(--line);
@@ -886,7 +892,7 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   gap: 8px;
-  margin-top: 10px;
+  margin-top: 8px;
 }
 
 .filter-select-wrap {
@@ -954,7 +960,7 @@ onBeforeUnmount(() => {
   align-items: center;
   flex-wrap: wrap;
   gap: 8px 10px;
-  margin-top: 10px;
+  margin-top: 8px;
 }
 
 .dist-toggle {
@@ -1016,8 +1022,8 @@ onBeforeUnmount(() => {
 }
 
 .stores-body {
-  /* 底部留白：胶囊 top 距视口底 = 50+8+48 = 106px（+safe-area），叠加 72px 留白后确保滚到底时末卡操作条完整位于胶囊上方 */
-  padding: 4px 0 calc(72px + 48px + env(safe-area-inset-bottom));
+  /* 胶囊顶距视口底 = TabBar 66 + 间隙 10 + 胶囊 48 = 124px（+safe-area）；再加 12px 余量，滚到底时末卡操作条完整位于胶囊上方 */
+  padding: 0 0 calc(124px + 12px + env(safe-area-inset-bottom));
 }
 
 .cards {
@@ -1026,14 +1032,14 @@ onBeforeUnmount(() => {
   list-style: none;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 10px;
 }
 
 .store-card {
   background: #fff;
   border: 1px solid var(--line);
   border-radius: 20px;
-  padding: 10px 14px 0;
+  padding: 8px 14px 0;
   box-sizing: border-box;
   cursor: pointer;
   overflow: hidden;
@@ -1198,7 +1204,7 @@ onBeforeUnmount(() => {
   white-space: nowrap;
 }
 
-.store-ticket__seg + .store-ticket__seg::before {
+.store-ticket__seg + .store-ticket__seg:not(.store-ticket__seg--book)::before {
   content: '';
   position: absolute;
   left: 0;
@@ -1213,10 +1219,6 @@ onBeforeUnmount(() => {
   background: var(--primary);
   color: #fff;
   font-weight: 700;
-}
-
-.store-ticket__seg--book::before {
-  background: rgba(255, 255, 255, 0.26);
 }
 
 .store-ticket__seg--book svg {
@@ -1251,7 +1253,7 @@ onBeforeUnmount(() => {
   --fab-w: 129px;
   position: absolute;
   right: 12px;
-  bottom: calc(50px + env(safe-area-inset-bottom) + 8px);
+  bottom: calc(66px + env(safe-area-inset-bottom) + 10px);
   display: inline-flex;
   align-items: center;
   gap: 8px;
@@ -1272,12 +1274,9 @@ onBeforeUnmount(() => {
   pointer-events: auto;
   box-sizing: border-box;
   transform: translateX(0);
-  transition: transform 340ms cubic-bezier(0.22, 1, 0.36, 1);
+  /* 收起/展开共用同一条曲线与时长（440ms 位于 380–480 与 420–520 交集），切 class 不改 transition 参数，中途反向零跳变 */
+  transition: transform 440ms cubic-bezier(0.32, 0.72, 0, 1);
   will-change: transform;
-}
-
-.ai-fab:not(.is-collapsed):active {
-  transform: scale(0.97);
 }
 
 .ai-fab__ico {
@@ -1305,7 +1304,6 @@ onBeforeUnmount(() => {
 
 .ai-fab.is-collapsed {
   transform: translateX(calc(100% - 36px));
-  transition: transform 300ms cubic-bezier(0.4, 0, 0.2, 1);
 }
 
 @media (prefers-reduced-motion: reduce) {
