@@ -10,7 +10,7 @@ dayjs.extend(timezone)
 
 /**
  * 时间轴（Night Signal 换肤）
- * - 25 个整点刻度、跨零点标「次日」、最后一根仍显示小时数字
+ * - 按窗口内真实整点（Asia/Shanghai）生成刻度：整点窗 25 根、非整点窗 24 根，全部标签显示
  * - blockedIntervals 1:1 映射（不取整、不合并），两项图例
  * - 点击阻塞段按 reason 提示：OCCUPIED=该时段已被预订，CLOSED=非营业时段，暂不可预订
  * - 可选 selectedStart/selectedEnd 绘制按分钟定位的选中框（不传不显示，向后兼容）
@@ -51,8 +51,6 @@ interface Segment {
   key: string
   left: number
   width: number
-  squareLeft: boolean
-  squareRight: boolean
   reason: BlockedIntervalVO['reason']
   fromMs: number
   toMs: number
@@ -74,17 +72,13 @@ const validBlocks = computed(() =>
 )
 
 const segments = computed<Segment[]>(() =>
-  validBlocks.value.map((item, position) => {
+  validBlocks.value.map((item) => {
     const left = toPercent(item.from)
     const right = toPercent(item.to)
-    const prev = validBlocks.value[position - 1]
-    const next = validBlocks.value[position + 1]
     return {
       key: `seg-${item.index}`,
       left,
       width: Math.max(right - left, 0.4),
-      squareLeft: Boolean(prev && !item.from.isAfter(prev.to)),
-      squareRight: Boolean(next && !next.from.isAfter(item.to)),
       reason: item.reason,
       fromMs: item.from.valueOf(),
       toMs: item.to.valueOf(),
@@ -103,30 +97,46 @@ interface Tick {
   long: boolean
 }
 
-/** 25 个整点标签与刻度合并：与 segments 1:1 区间判定着色 */
-const ticks = computed<Tick[]>(() =>
-  Array.from({ length: WINDOW_HOURS + 1 }, (_, index) => {
-    const at = start.value.add(index, 'hour')
-    const last = index === WINDOW_HOURS
-    const nextDayZero = index > 0 && !last && at.hour() === 0
+/**
+ * 真实整点刻度：遍历 [displayStart, displayEnd] 内所有分钟=0 的时刻。
+ * 整点起点含首尾共 25 根；半小时起点（如 14:30）为 15:00..次日 14:00 共 24 根，不伪造两端非整点刻度。
+ */
+const ticks = computed<Tick[]>(() => {
+  const s = start.value
+  const e = end.value
+  if (!s.isValid() || !e.isValid()) return []
+  const sMs = s.valueOf()
+  const eMs = e.valueOf()
+  if (eMs <= sMs) return []
+  const isExactHour = s.minute() === 0 && s.second() === 0 && s.millisecond() === 0
+  const firstAt = isExactHour ? s : s.startOf('hour').add(1, 'hour')
+  const instants: dayjs.Dayjs[] = []
+  let cursor = firstAt
+  let guard = 0
+  while (cursor.valueOf() <= eMs && guard < 48) {
+    instants.push(cursor)
+    cursor = cursor.add(1, 'hour')
+    guard += 1
+  }
+  return instants.map((at, index) => {
+    const last = index === instants.length - 1
+    const midnight = index > 0 && !last && at.hour() === 0
+    const left = toPercent(at)
     return {
-      key: `tick-${index}`,
-      left: toPercent(at),
-      midnight: nextDayZero,
-      text: last
-        ? String(at.hour())
-        : nextDayZero
-          ? '次日'
-          : String(at.hour()),
-      first: index === 0,
-      last,
+      key: `tick-${at.valueOf()}`,
+      left,
+      midnight,
+      text: midnight ? '次日' : String(at.hour()),
+      // 贴边平移只在刻度确实位于 0% / 100% 时启用，非整点窗口首末刻度仍居中于刻度线
+      first: index === 0 && left < 0.01,
+      last: last && left > 99.99,
       onDark: validBlocks.value.some(
         (b) => !at.isBefore(b.from) && at.isBefore(b.to),
       ),
-      long: index % 2 === 0,
+      long: at.hour() % 2 === 0,
     }
-  }),
-)
+  })
+})
 
 const selection = computed(() => {
   if (!props.selectedStart || !props.selectedEnd) return null
@@ -194,10 +204,6 @@ onBeforeUnmount(clearTip)
           v-for="segment in segments"
           :key="segment.key"
           class="track__segment"
-          :class="{
-            'track__segment--square-left': segment.squareLeft,
-            'track__segment--square-right': segment.squareRight,
-          }"
           :style="{ left: `${segment.left}%`, width: `${segment.width}%` }"
           @click.stop="onSegmentClick(segment)"
         />
@@ -270,7 +276,7 @@ onBeforeUnmount(clearTip)
 .track {
   position: relative;
   height: 12px;
-  border-radius: 999px;
+  border-radius: 3px;
   background: #E3E6F4;
 }
 
@@ -284,22 +290,8 @@ onBeforeUnmount(clearTip)
   top: 0;
   bottom: 0;
   background: var(--ink);
-  border-radius: 999px;
+  border-radius: 0;
   cursor: pointer;
-}
-
-.timeline--compact .track__segment {
-  border-radius: 3px;
-}
-
-.track__segment--square-left {
-  border-top-left-radius: 0;
-  border-bottom-left-radius: 0;
-}
-
-.track__segment--square-right {
-  border-top-right-radius: 0;
-  border-bottom-right-radius: 0;
 }
 
 .track__mark {
@@ -375,22 +367,22 @@ onBeforeUnmount(clearTip)
 .scale__item {
   position: absolute;
   top: 0;
-  transform: translateX(-50%) scaleX(0.82);
+  transform: translateX(-50%) scaleX(0.78);
   transform-origin: center bottom;
 }
 
 .scale__item--first {
-  transform: translateX(0) scaleX(0.82);
+  transform: translateX(0) scaleX(0.78);
   transform-origin: left bottom;
 }
 
 .scale__item--last {
-  transform: translateX(-100%) scaleX(0.82);
+  transform: translateX(-100%) scaleX(0.78);
   transform-origin: right bottom;
 }
 
 .scale__item--midnight {
-  transform: translateX(-50%) scaleX(0.66);
+  transform: translateX(-50%) scaleX(0.58);
 }
 
 .scale__text {
@@ -406,29 +398,25 @@ onBeforeUnmount(clearTip)
 }
 
 .timeline--compact .scale__item {
-  transform: translateX(-50%) scaleX(0.68);
+  transform: translateX(-50%) scaleX(0.64);
 }
 
 .timeline--compact .scale__item--first {
-  transform: translateX(0) scaleX(0.72);
+  transform: translateX(0) scaleX(0.64);
+  transform-origin: left bottom;
 }
 
 .timeline--compact .scale__item--last {
-  transform: translateX(-100%) scaleX(0.72);
+  transform: translateX(-100%) scaleX(0.64);
+  transform-origin: right bottom;
 }
 
 .timeline--compact .scale__item--midnight {
-  transform: translateX(-50%) scaleX(0.6);
+  transform: translateX(-50%) scaleX(0.5);
 }
 
 .timeline--compact .scale__text {
   font-size: 10px;
-}
-
-/* 卡片窄轨（约 256px）下奇数整点数字与邻标过近：刻度线仍 25 根全显、DOM 25 个标签全在，
-   视觉上隔小时显字（午夜「次日」与末位小时始终显示），避免数字粘连 */
-.timeline--compact .scale__item:nth-child(even):not(.scale__item--midnight):not(.scale__item--last) .scale__text {
-  color: transparent;
 }
 
 .scale__item--midnight .scale__text {
