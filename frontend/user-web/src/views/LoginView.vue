@@ -168,6 +168,7 @@ async function onSubmit(): Promise<void> {
           id="loginPwd"
           v-model="password"
           type="password"
+          placeholder="请输入密码"
           autocomplete="current-password"
         >
       </div>
@@ -176,12 +177,13 @@ async function onSubmit(): Promise<void> {
         v-if="mode === 'register'"
         class="k-field"
       >
-        <label for="loginNick">昵称 <em>选填</em></label>
+        <label for="loginNick">昵称</label>
         <input
           id="loginNick"
           v-model="nickname"
           type="text"
           maxlength="16"
+          placeholder="选填"
           autocomplete="nickname"
         >
       </div>
@@ -356,11 +358,6 @@ async function onSubmit(): Promise<void> {
   margin-bottom: 6px;
 }
 
-.k-field label em {
-  font-style: normal;
-  font-weight: 500;
-  color: var(--t4);
-}
 
 .k-field input {
   width: 100%;
