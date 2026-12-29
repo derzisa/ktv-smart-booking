@@ -28,7 +28,7 @@ const STATUS_TEXT: Record<BookingStatus, string> = {
 
 const STATUS_SUB: Record<BookingStatus, string> = {
   PENDING_PAYMENT: '请在支付倒计时内完成支付，超时预约将自动关闭',
-  CONFIRMED: '请按时到店，向前台报预约号即可',
+  CONFIRMED: '请按时到店，向前台报订单号即可',
   IN_USE: '正在使用中，祝唱得尽兴',
   COMPLETED: '本次欢唱已结束，欢迎下次再来',
   CANCELLED: '预约已取消，时段已释放',
@@ -52,6 +52,12 @@ function md(iso: string): string {
 function crossDay(start: string, end: string): boolean {
   return dayjs(start).format('YYYY-MM-DD') !== dayjs(end).format('YYYY-MM-DD')
 }
+
+const timeRangeText = computed(() => {
+  const b = booking.value
+  if (!b) return ''
+  return `${formatDateTime(b.startTime)}–${crossDay(b.startTime, b.endTime) ? '次日 ' : ''}${hm(b.endTime)}`
+})
 
 async function load(): Promise<void> {
   loading.value = true
@@ -134,10 +140,9 @@ onMounted(() => {
           <div class="info-row"><span>状态</span><b>{{ STATUS_TEXT[booking.bookingStatus] }}</b></div>
           <div class="info-row"><span>门店</span><b>{{ booking.storeName }}</b></div>
           <div class="info-row"><span>包厢</span><b>{{ booking.roomName }}（{{ booking.roomTypeName }}）</b></div>
-          <div class="info-row"><span>时段</span><b class="num time-pair"><span>{{ formatDateTime(booking.startTime) }}</span><span>— {{ formatDateTime(booking.endTime) }}</span></b></div>
+          <div class="info-row info-row--time"><span>时段</span><b class="num time-pair">{{ timeRangeText }}</b></div>
           <div class="info-row"><span>套餐</span><b>{{ booking.setMealName }}（{{ formatDuration(booking.durationMinutes) }}）</b></div>
           <div class="info-row"><span>金额</span><b class="accent">{{ formatAmount(booking.packagePrice) }}</b></div>
-          <div class="info-row"><span>预约号</span><b class="num">{{ booking.bookingNo }}</b></div>
           <div
             v-if="booking.orderNo"
             class="info-row"
@@ -306,10 +311,14 @@ onMounted(() => {
   letter-spacing: 0.2px;
 }
 
+.info-row--time span {
+  flex: 0 0 48px;
+}
+
 .info-row b.time-pair {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
+  font-size: 12px;
+  letter-spacing: 0;
+  white-space: nowrap;
   word-break: normal;
 }
 

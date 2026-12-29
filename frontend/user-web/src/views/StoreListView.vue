@@ -8,7 +8,7 @@ import storeThumb from '@/assets/images/store-thumb.jpg'
 import aiEntry from '@/assets/images/ai-entry.png'
 import { listStores, listStoreRegions } from '@/api/store'
 import { getErrorMessage } from '@/utils/request'
-import { formatHm } from '@/utils/format'
+import { formatBusinessHours } from '@/utils/format'
 import type { StoreRegionVO, StoreVO } from '@/types/store'
 
 /**
@@ -464,10 +464,7 @@ watch(
 )
 
 function hoursRange(store: StoreVO): string {
-  if (!store.openTime) {
-    return ''
-  }
-  return `${formatHm(store.openTime)}–${formatHm(store.closeTime)}`
+  return formatBusinessHours(store.openTime, store.closeTime)
 }
 
 function goDetail(id: string): void {
@@ -479,6 +476,9 @@ function goAi(): void {
 }
 
 function onCardKeyup(event: KeyboardEvent, id: string): void {
+  if (event.target !== event.currentTarget) {
+    return
+  }
   if (event.key === 'Enter' || event.key === ' ') {
     event.preventDefault()
     goDetail(id)
@@ -691,10 +691,18 @@ onBeforeUnmount(() => {
                 </p>
                 <div class="store-card__meta">
                   <b v-if="storeDistanceText(store)" class="store-card__km">{{ storeDistanceText(store) }}</b>
-                  <b v-if="hoursRange(store)">{{ hoursRange(store) }}</b>
-                  <i v-if="hoursRange(store) && store.contactNumber" />
-                  <span v-if="store.contactNumber">{{ store.contactNumber }}</span>
+                  <b v-if="hoursRange(store)" class="store-card__hours">{{ hoursRange(store) }}</b>
                 </div>
+                <button
+                  v-if="store.contactNumber"
+                  type="button"
+                  class="store-card__phone"
+                  :aria-label="'拨打门店电话 ' + store.contactNumber"
+                  @click.stop="callStore(store)"
+                >
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 16.5v2.7a1.8 1.8 0 0 1-2 1.8A18.2 18.2 0 0 1 3 4.2a1.8 1.8 0 0 1 1.8-2h2.7a1.8 1.8 0 0 1 1.8 1.5c.1.8.3 1.6.6 2.3a1.8 1.8 0 0 1-.4 1.9L8.3 9.1a15 15 0 0 0 6.6 6.6l1.2-1.2a1.8 1.8 0 0 1 1.9-.4c.7.3 1.5.5 2.3.6a1.8 1.8 0 0 1 1.5 1.8Z" /></svg>
+                  <span>{{ store.contactNumber }}</span>
+                </button>
               </div>
             </div>
             <div class="store-card__actions">
@@ -1071,6 +1079,40 @@ onBeforeUnmount(() => {
 .store-card__meta b {
   font-weight: 600;
   color: var(--t2);
+}
+
+.store-card__meta .store-card__hours {
+  font-family: var(--num);
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--t2);
+}
+
+.store-card__phone {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 34px;
+  margin-top: 8px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid #D5DCFF;
+  background: var(--primary-soft);
+  color: var(--primary-deep);
+  font-size: 13px;
+  font-weight: 700;
+  font-family: var(--num);
+  letter-spacing: 0.2px;
+  cursor: pointer;
+}
+
+.store-card__phone:active {
+  background: var(--primary-soft-2);
+}
+
+.store-card__phone svg {
+  width: 13px;
+  height: 13px;
 }
 
 .store-card__meta .store-card__km {

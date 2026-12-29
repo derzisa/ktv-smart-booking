@@ -158,8 +158,7 @@ async function onPay(): Promise<void> {
         v-if="payload"
         class="pay-meta"
       >
-        <span>预约号 {{ payload.bookingNo }}</span>
-        <span>订单 {{ payload.orderNo }}</span>
+        <span>订单号 {{ payload.orderNo }}</span>
       </div>
 
       <div

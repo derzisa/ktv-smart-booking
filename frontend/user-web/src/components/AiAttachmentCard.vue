@@ -371,8 +371,7 @@ function paymentStatusChip(status?: string | null): ChipView | null {
             </div>
           </div>
           <div v-if="fmtRange(b.startTime, b.endTime)" class="ai-bk__time">{{ fmtRange(b.startTime, b.endTime) }}</div>
-          <div class="ai-bk__meta">
-            <span>{{ b.bookingNo || '' }}</span>
+          <div class="ai-bk__meta ai-bk__meta--price-only">
             <span class="ai-price ai-price--sm">{{ fmtMoney(b.payableAmount) }}</span>
           </div>
         </div>
@@ -499,4 +498,7 @@ function paymentStatusChip(status?: string | null): ChipView | null {
 .ai-bk__chips { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; flex: 0 1 auto; }
 .ai-bk__time { margin-top: 2px; font-size: 12px; line-height: 17px; color: var(--t2); font-family: var(--num); }
 .ai-bk__meta { margin-top: 4px; display: flex; align-items: baseline; justify-content: space-between; gap: 8px; font-size: 12px; line-height: 16px; color: var(--t3); font-family: var(--num); }
+.ai-bk__meta--price-only {
+  justify-content: flex-end;
+}
 </style>
