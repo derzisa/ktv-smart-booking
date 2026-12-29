@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { showToast, type PickerOption } from 'vant'
 import dayjs from 'dayjs'
@@ -9,12 +9,7 @@ import PageState from '@/components/PageState.vue'
 import AvailabilityBar from '@/components/AvailabilityBar.vue'
 import PaymentSheet from '@/components/PaymentSheet.vue'
 import { browseRoomDetail, getStore } from '@/api/store'
-import {
-  createBooking,
-  getBookingCreationStatus,
-  getRoomRealtimeDetail,
-  isCreationAccepted,
-} from '@/api/booking'
+import { createBooking, getRoomRealtimeDetail } from '@/api/booking'
 import { ApiError, getErrorMessage } from '@/utils/request'
 import { formatAmount, formatDuration } from '@/utils/format'
 import type { BookingCreatedVO, RoomRealtimeDetailVO } from '@/types/booking'
@@ -351,83 +346,6 @@ function changePackage(id: string): void {
   void loadRealtime()
 }
 
-/** 异步落库轮询间隔：500ms 能较快拿到落库结果，又不会高频打后端 */
-const CREATION_POLL_INTERVAL_MS = 500
-/** 最长轮询 15s（30 次）；到点仍未终态就交给「我的预约」兜底，避免无限转圈 */
-const CREATION_POLL_TIMEOUT_MS = 15_000
-
-let pollTimer: ReturnType<typeof setTimeout> | null = null
-let pollTimerResolve: (() => void) | null = null
-let pollCancelled = false
-
-function cancelPolling(): void {
-  pollCancelled = true
-  if (pollTimer !== null) {
-    clearTimeout(pollTimer)
-    pollTimer = null
-  }
-  pollTimerResolve?.()
-  pollTimerResolve = null
-}
-
-function waitNextPoll(ms: number): Promise<boolean> {
-  return new Promise((resolve) => {
-    pollTimerResolve = () => resolve(false)
-    pollTimer = setTimeout(() => {
-      pollTimer = null
-      pollTimerResolve = null
-      resolve(!pollCancelled)
-    }, ms)
-  })
-}
-
-type CreationPollOutcome =
-  | { kind: 'success'; booking: BookingCreatedVO }
-  | { kind: 'failed'; code?: number | null; message?: string | null }
-  | { kind: 'timeout' }
-  | { kind: 'aborted' }
-
-async function pollCreationStatus(reservationId: string): Promise<CreationPollOutcome> {
-  const deadline = Date.now() + CREATION_POLL_TIMEOUT_MS
-  while (!pollCancelled) {
-    try {
-      const result = await getBookingCreationStatus(reservationId)
-      if (pollCancelled) {
-        return { kind: 'aborted' }
-      }
-      if (result.status === 'SUCCESS' && result.booking) {
-        return { kind: 'success', booking: result.booking }
-      }
-      if (result.status === 'FAILED') {
-        return { kind: 'failed', code: result.code, message: result.message }
-      }
-      // PENDING（或 SUCCESS 暂未带 booking）：继续轮询到终态或总超时
-    } catch (error) {
-      if (pollCancelled) {
-        return { kind: 'aborted' }
-      }
-      if (error instanceof ApiError) {
-        if (error.httpStatus === 401 || error.code === 40101 || error.code === 40102) {
-          return { kind: 'aborted' }
-        }
-        if (error.httpStatus === 403 || error.code === 40302) {
-          return { kind: 'failed', code: error.code || 40302, message: error.message }
-        }
-      }
-      // 网络抖动/5xx 不立刻判失败，下一 tick 继续重试，直到总超时
-    }
-    const remaining = deadline - Date.now()
-    if (remaining <= 0) {
-      break
-    }
-    const alive = await waitNextPoll(Math.min(CREATION_POLL_INTERVAL_MS, remaining))
-    if (!alive) {
-      return { kind: 'aborted' }
-    }
-  }
-  return pollCancelled ? { kind: 'aborted' } : { kind: 'timeout' }
-}
-
 async function onSubmit(): Promise<void> {
   if (!activePackage.value || !startAt.value) {
     showToast('请选择套餐与开始时间')
@@ -440,7 +358,6 @@ async function onSubmit(): Promise<void> {
   }
 
   submitting.value = true
-  pollCancelled = false
   try {
     const created = await createBooking({
       roomId: props.roomId,
@@ -448,36 +365,9 @@ async function onSubmit(): Promise<void> {
       // 完整 ISO，已含日期与偏移；不拼 date + HH:mm
       startTime: selectedStartAt.value,
     })
-    // 200 sync：兼容旧行为直接弹支付；202 async：按 reservationId 轮询结果
-    if (!isCreationAccepted(created)) {
-      paymentPayload.value = created
-      showPayment.value = true
-      return
-    }
-
-    const outcome = await pollCreationStatus(created.reservationId)
-    if (outcome.kind === 'aborted') {
-      return
-    }
-    if (outcome.kind === 'success') {
-      paymentPayload.value = outcome.booking
-      showPayment.value = true
-      return
-    }
-    if (outcome.kind === 'timeout') {
-      showToast('预约处理中，请稍后到「我的预约」查看')
-      return
-    }
-    if (outcome.code === 40302) {
-      showToast(outcome.message?.trim() || '无权查看该预约')
-      return
-    }
-    if (outcome.code === 40901) {
-      showToast('该时段刚被订走，请重新选择')
-    } else {
-      showToast(outcome.message?.trim() || '预约创建失败，请稍后重试')
-    }
-    await loadRealtime()
+    // 同步创建 200：直接进入支付弹层（倒计时/支付/关闭流程不变）
+    paymentPayload.value = created
+    showPayment.value = true
   } catch (error) {
     if (error instanceof ApiError && error.code === 40901) {
       showToast('该时段刚被订走，请重新选择')
@@ -489,9 +379,7 @@ async function onSubmit(): Promise<void> {
       showToast(getErrorMessage(error))
     }
   } finally {
-    if (!pollCancelled) {
-      submitting.value = false
-    }
+    submitting.value = false
   }
 }
 
@@ -508,7 +396,6 @@ function goBack(): void {
   router.back()
 }
 
-onBeforeUnmount(cancelPolling)
 
 onMounted(() => {
   const queryDate = typeof route.query.date === 'string' ? route.query.date : ''

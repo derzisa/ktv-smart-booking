@@ -4,8 +4,6 @@ import timezone from 'dayjs/plugin/timezone'
 import type { PageResult } from '@/types/api'
 import type {
   BlockedIntervalVO,
-  BookingCreationAcceptedVO,
-  BookingCreationStatusVO,
   BookingCreatedVO,
   BookingCreateDTO,
   BookingStatus,
@@ -510,29 +508,6 @@ const getRoomRealtimeDetail: MockHandler = (config, pathParams) => {
   return { code: 0, message: 'OK', data, delay: 260 }
 }
 
-/** 202 异步受理的 mock 状态：mockAsync=1 成功 / mockAsyncFail=1 40901 / mockAsyncTimeout=1 永不终态 */
-interface PendingAsyncCreation {
-  mode: 'success' | 'fail' | 'timeout'
-  polls: number
-  booking: BookingCreatedVO
-}
-
-const pendingAsyncCreations = new Map<string, PendingAsyncCreation>()
-
-function asyncMockMode(): PendingAsyncCreation['mode'] | null {
-  if (typeof window === 'undefined') {
-    return null
-  }
-  const search = window.location.search
-  if (search.includes('mockAsyncFail=1')) {
-    return 'fail'
-  }
-  if (search.includes('mockAsyncTimeout=1')) {
-    return 'timeout'
-  }
-  return search.includes('mockAsync=1') ? 'success' : null
-}
-
 const createBookingHandler: MockHandler = (config) => {
   const body = parseBody<BookingCreateDTO>(config)
   if (!body || !body.roomId || !body.setMealId || !body.startTime) {
@@ -633,43 +608,7 @@ const createBookingHandler: MockHandler = (config) => {
     expiresAt: iso(expiresAt),
     payableAmount: booking.packagePrice,
   }
-  const asyncMode = asyncMockMode()
-  if (asyncMode) {
-    pendingAsyncCreations.set(bookingId, { mode: asyncMode, polls: 0, booking: data })
-    const accepted: BookingCreationAcceptedVO = { reservationId: bookingId, status: 'PENDING' }
-    return { httpStatus: 202, code: 0, message: 'OK', data: accepted, delay: 420 }
-  }
   return { code: 0, message: 'OK', data, delay: 420 }
-}
-
-/** V4 异步创建状态：首次 PENDING（success/fail 模式先吊一次），之后按模式给终态 */
-const getBookingCreationStatusHandler: MockHandler = (_config, pathParams) => {
-  const reservationId = pathParams.reservationId ?? ''
-  const entry = pendingAsyncCreations.get(reservationId)
-  if (!entry) {
-    const data: BookingCreationStatusVO = { status: 'PENDING' }
-    return { code: 0, message: 'OK', data, delay: 120 }
-  }
-  if (entry.mode === 'timeout') {
-    const data: BookingCreationStatusVO = { status: 'PENDING' }
-    return { code: 0, message: 'OK', data, delay: 120 }
-  }
-  if (entry.polls === 0) {
-    entry.polls += 1
-    const data: BookingCreationStatusVO = { status: 'PENDING' }
-    return { code: 0, message: 'OK', data, delay: 120 }
-  }
-  pendingAsyncCreations.delete(reservationId)
-  if (entry.mode === 'fail') {
-    const data: BookingCreationStatusVO = {
-      status: 'FAILED',
-      code: 40901,
-      message: '预约时间区间冲突',
-    }
-    return { code: 0, message: 'OK', data, delay: 120 }
-  }
-  const data: BookingCreationStatusVO = { status: 'SUCCESS', booking: entry.booking }
-  return { code: 0, message: 'OK', data, delay: 120 }
 }
 
 const getBookingStatusCounts: MockHandler = () => {
@@ -804,7 +743,6 @@ const payOrderHandler: MockHandler = (_config, pathParams) => {
 export const bookingMockHandlers: Record<string, MockHandler> = {
   'GET /bookings/room-realtime': listRoomRealtime,
   'GET /bookings/room-realtime/:roomId': getRoomRealtimeDetail,
-  'GET /bookings/:reservationId/creation-status': getBookingCreationStatusHandler,
   'POST /bookings': createBookingHandler,
   'GET /bookings': pageMyBookings,
   'GET /bookings/status-counts': getBookingStatusCounts,

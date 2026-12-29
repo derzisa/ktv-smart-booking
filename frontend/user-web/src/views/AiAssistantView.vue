@@ -8,7 +8,6 @@ import AiErrorBar from '@/components/AiErrorBar.vue'
 import AiProposalCard from '@/components/AiProposalCard.vue'
 import PaymentSheet from '@/components/PaymentSheet.vue'
 import { aiChat, aiChatCancel, aiConfirm } from '@/api/ai'
-import { getBookingCreationStatus, isCreationAccepted } from '@/api/booking'
 import { ApiError } from '@/utils/request'
 import type { AiAttachment, AiProposal } from '@/types/ai'
 import type { BookingCreatedVO } from '@/types/booking'
@@ -16,14 +15,12 @@ import type { BookingCreatedVO } from '@/types/booking'
 /**
  * AI 智能预约助手
  * - 纯文本节点输出，不使用 HTML 注入渲染；不做 Markdown 解析 hack
- * - BOOK 确认 200 复用 PaymentSheet；202 复用 creation-status 轮询（500ms / 15s）
+ * - BOOK 确认 200 同步返回 BookingCreatedVO，直接复用 PaymentSheet
  * - 思考中可点「停止」：AbortController 中止 chat + POST /ai/chat/cancel，保留用户气泡并显示「已取消」
  */
 const router = useRouter()
 
 const MAX_MESSAGE_LENGTH = 500
-const POLL_INTERVAL_MS = 500
-const POLL_TIMEOUT_MS = 15_000
 
 interface ChatMessage {
   id: number
@@ -86,10 +83,6 @@ const confirmingToken = ref<string | null>(null)
 /** confirmToken -> 终态文案；存在即禁用卡片按钮 */
 const cardStatus = ref<Record<string, string>>({})
 
-let pollTimer: ReturnType<typeof setTimeout> | null = null
-let pollTimerResolve: (() => void) | null = null
-let pollCancelled = false
-
 /** 当前进行中的 chat 轮次：用于停止取消与忽略迟到响应，防止旧轮次覆盖新轮次状态 */
 let chatAbort: AbortController | null = null
 let activeTurnId: string | null = null
@@ -118,73 +111,6 @@ function stopClock(): void {
     clearInterval(clockTimer)
     clockTimer = null
   }
-}
-
-function cancelPolling(): void {
-  pollCancelled = true
-  if (pollTimer !== null) {
-    clearTimeout(pollTimer)
-    pollTimer = null
-  }
-  pollTimerResolve?.()
-  pollTimerResolve = null
-}
-
-function waitNextPoll(ms: number): Promise<boolean> {
-  return new Promise((resolve) => {
-    pollTimerResolve = () => resolve(false)
-    pollTimer = setTimeout(() => {
-      pollTimer = null
-      pollTimerResolve = null
-      resolve(!pollCancelled)
-    }, ms)
-  })
-}
-
-type PollOutcome =
-  | { kind: 'success'; booking: BookingCreatedVO }
-  | { kind: 'failed'; code?: number | null; message?: string | null }
-  | { kind: 'timeout' }
-  | { kind: 'aborted' }
-
-async function pollCreationStatus(reservationId: string): Promise<PollOutcome> {
-  const deadline = Date.now() + POLL_TIMEOUT_MS
-  while (!pollCancelled) {
-    try {
-      const result = await getBookingCreationStatus(reservationId)
-      if (pollCancelled) {
-        return { kind: 'aborted' }
-      }
-      if (result.status === 'SUCCESS' && result.booking) {
-        return { kind: 'success', booking: result.booking }
-      }
-      if (result.status === 'FAILED') {
-        return { kind: 'failed', code: result.code, message: result.message }
-      }
-    } catch (error) {
-      if (pollCancelled) {
-        return { kind: 'aborted' }
-      }
-      if (error instanceof ApiError) {
-        if (error.httpStatus === 401 || error.code === 40101 || error.code === 40102) {
-          return { kind: 'aborted' }
-        }
-        if (error.httpStatus === 403 || error.code === 40302) {
-          return { kind: 'failed', code: error.code || 40302, message: error.message }
-        }
-      }
-      // 网络/5xx：下一次 tick 重试，直到总超时
-    }
-    const remaining = deadline - Date.now()
-    if (remaining <= 0) {
-      break
-    }
-    const alive = await waitNextPoll(Math.min(POLL_INTERVAL_MS, remaining))
-    if (!alive) {
-      return { kind: 'aborted' }
-    }
-  }
-  return pollCancelled ? { kind: 'aborted' } : { kind: 'timeout' }
 }
 
 function chatErrorText(error: unknown): string {
@@ -418,23 +344,6 @@ async function onConfirm(proposal: AiProposal): Promise<void> {
       setCardStatus(token, '请核对预约状态')
       return
     }
-    if (isCreationAccepted(result)) {
-      const outcome = await pollCreationStatus(result.reservationId)
-      if (outcome.kind === 'aborted') {
-        return
-      }
-      if (outcome.kind === 'success') {
-        openPayment(outcome.booking, token)
-        return
-      }
-      if (outcome.kind === 'timeout') {
-        showToast('预约处理中，请稍后到「我的预约」查看')
-        setCardStatus(token, '预约处理中，请稍后到「我的预约」查看')
-        return
-      }
-      applyConfirmFailure(outcome.code, outcome.message, token)
-      return
-    }
     openPayment(result, token)
   } catch (error) {
     handleConfirmError(error, token)
@@ -473,7 +382,6 @@ onMounted(() => {
 onBeforeUnmount(() => {
   disposed = true
   stopClock()
-  cancelPolling()
   if (activeTurnId) {
     cancelledTurnIds.add(activeTurnId)
   }
