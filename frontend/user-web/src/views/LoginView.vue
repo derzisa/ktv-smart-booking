@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { useRoute, useRouter, RouterLink } from 'vue-router'
 import { showSuccessToast, showToast } from 'vant'
 import { login, register } from '@/api/auth'
 import { ApiError, getErrorMessage } from '@/utils/request'
@@ -168,7 +168,6 @@ async function onSubmit(): Promise<void> {
           id="loginPwd"
           v-model="password"
           type="password"
-          placeholder="6–32 位密码"
           autocomplete="current-password"
         >
       </div>
@@ -183,7 +182,6 @@ async function onSubmit(): Promise<void> {
           v-model="nickname"
           type="text"
           maxlength="16"
-          placeholder="不填则按手机尾号生成"
           autocomplete="nickname"
         >
       </div>
@@ -196,14 +194,17 @@ async function onSubmit(): Promise<void> {
         {{ formError }}
       </p>
 
-      <label class="k-agree form-terms">
-        <input
-          v-model="agreed"
-          type="checkbox"
-        >
-        <span class="box" aria-hidden="true" />
-        <span>我已阅读并同意《服务条款》</span>
-      </label>
+      <div class="form-terms terms-row">
+        <label class="k-agree">
+          <input
+            v-model="agreed"
+            type="checkbox"
+          >
+          <span class="box" aria-hidden="true" />
+          <span>我已阅读并同意</span>
+        </label>
+        <RouterLink class="terms-link" to="/terms">《服务条款》</RouterLink>
+      </div>
 
       <button
         type="button"
@@ -392,16 +393,36 @@ async function onSubmit(): Promise<void> {
   color: var(--danger);
 }
 
+.terms-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  margin-top: 10px;
+  min-height: 44px;
+  font-size: 13px;
+}
+
 .k-agree {
   display: flex;
   align-items: center;
   gap: 8px;
-  margin-top: 10px;
   min-height: 44px;
   font-size: 13px;
   color: var(--t2);
   cursor: pointer;
   position: relative;
+  white-space: nowrap;
+}
+
+.terms-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--primary);
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  white-space: nowrap;
 }
 
 .k-agree input {
