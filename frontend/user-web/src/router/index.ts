@@ -72,6 +72,12 @@ const routes: RouteRecordRaw[] = [
     meta: { title: 'AI 智能预约助手', requiresAuth: true },
   },
   {
+    path: '/terms',
+    name: 'terms',
+    component: () => import('@/views/TermsView.vue'),
+    meta: { title: '服务条款' },
+  },
+  {
     path: '/:pathMatch(.*)*',
     name: 'not-found',
     component: () => import('@/views/NotFoundView.vue'),
