@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: KTV 预约平台 API（phase 1）
-  version: 4.5.1
+  version: 4.6.0
   description: |
     phase 1 全量契约：认证、门店域、用户域、预约/订单/模拟支付/设备事件。
     响应三字段 {code,message,data}；code=0 成功；Long ID 序列化为字符串；
@@ -843,7 +843,7 @@ paths:
               $ref: '#/components/schemas/BookingCreateDTO'
       responses:
         '200':
-          description: 创建成功，进入待支付（booking.persist.mode=sync 默认路径，或 async 发布确定失败回退 sync）
+          description: 创建成功，进入待支付（MySQL Guard 行锁 + 区间冲突校验 + 同步写入 booking/orders）
           content:
             application/json:
               schema:
@@ -853,17 +853,6 @@ paths:
                     properties:
                       data:
                         $ref: '#/components/schemas/BookingCreatedVO'
-        '202':
-          description: 已受理异步落库（booking.persist.mode=async 且 V4 MQ 启用时）；用 reservationId 轮询 GET /api/bookings/{reservationId}/creation-status 获取最终结果
-          content:
-            application/json:
-              schema:
-                allOf:
-                  - $ref: '#/components/schemas/ResultBase'
-                  - type: object
-                    properties:
-                      data:
-                        $ref: '#/components/schemas/BookingCreationAcceptedVO'
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -987,42 +976,6 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/Conflict'
-  /api/bookings/{reservationId}/creation-status:
-    get:
-      tags:
-        - booking
-      summary: 查询异步创建预约的处理状态（V4）
-      description: |
-        仅当创建接口返回 202 后使用；登录态 + 归属校验（非本人 40302）。
-        查询顺序：DB booking 已存在 → SUCCESS + booking（BookingCreatedVO）；
-        否则 Redis reservation 状态为 FAILED → FAILED + code/message；
-        否则返回 PENDING（前端轮询超时兜底）。unknown reservationId 也返回 PENDING，不暴露存在性。
-      operationId: getBookingCreationStatus
-      security:
-        - bearerAuth: []
-      parameters:
-        - name: reservationId
-          in: path
-          required: true
-          description: 创建接口 202 返回的 reservationId（= booking.id，字符串）
-          schema:
-            type: string
-      responses:
-        '200':
-          description: 成功（查询本身成功；业务处理结果在 data.status 中）
-          content:
-            application/json:
-              schema:
-                allOf:
-                  - $ref: '#/components/schemas/ResultBase'
-                  - type: object
-                    properties:
-                      data:
-                        $ref: '#/components/schemas/BookingCreationStatusVO'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
   /api/bookings/manage:
     get:
       tags:
@@ -1341,8 +1294,7 @@ paths:
       description: |
         confirmToken 为一次性令牌（Redis GETDEL 原子消费，TTL 300s，绑定当前 customerId）。
         失效/已处理返回 40903；他人 token 返回 40302。
-        BOOK 会用 pending 入参在进程内调用现有 createBooking 重新校验并走原并发链路：
-        sync 返回 200 BookingCreatedVO，async 返回 202 BookingCreationAcceptedVO（原样透传，不内轮询）；
+        BOOK 会用 pending 入参在进程内调用现有 createBooking 重新校验并走原并发链路，成功返回 200 BookingCreatedVO；
         时段被抢 40901、状态冲突 40902 原样返回。CANCEL 成功后 data=null。
       operationId: aiConfirm
       security:
@@ -1367,17 +1319,6 @@ paths:
                         oneOf:
                           - $ref: '#/components/schemas/BookingCreatedVO'
                         nullable: true
-        '202':
-          description: BOOK 在 V4 async 模式下已受理落库，前端复用 creation-status 轮询
-          content:
-            application/json:
-              schema:
-                allOf:
-                  - $ref: '#/components/schemas/ResultBase'
-                  - type: object
-                    properties:
-                      data:
-                        $ref: '#/components/schemas/BookingCreationAcceptedVO'
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -1820,40 +1761,6 @@ components:
         payableAmount:
           type: integer
           description: 整数分
-    BookingCreationAcceptedVO:
-      type: object
-      description: V4 异步落库受理结果（booking.persist.mode=async 且 V4 MQ 启用时返回 202）
-      required:
-        - reservationId
-        - status
-      properties:
-        reservationId:
-          type: string
-          description: 预约 ID（=booking.id，预生成雪花 ID），用于轮询 creation-status
-        status:
-          type: string
-          enum:
-            - PENDING
-    BookingCreationStatusVO:
-      type: object
-      description: V4 异步创建预约的处理状态
-      required:
-        - status
-      properties:
-        status:
-          type: string
-          enum:
-            - PENDING
-            - SUCCESS
-            - FAILED
-        booking:
-          $ref: '#/components/schemas/BookingCreatedVO'
-        code:
-          type: integer
-          description: 仅 FAILED 时返回的业务码（如 40901 冲突 / 50001 系统错误）
-        message:
-          type: string
-          description: 仅 FAILED 时返回的提示文案
     AiChatRequest:
       type: object
       required:
