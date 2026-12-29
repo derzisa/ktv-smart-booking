@@ -5,7 +5,6 @@ import type { LocationQueryRaw } from 'vue-router'
 import { showToast } from 'vant'
 import PageState from '@/components/PageState.vue'
 import storeThumb from '@/assets/images/store-thumb.jpg'
-import aiEntry from '@/assets/images/ai-entry.png'
 import { listStores, listStoreRegions } from '@/api/store'
 import { getErrorMessage } from '@/utils/request'
 import { formatBusinessHours } from '@/utils/format'
@@ -512,6 +511,37 @@ function callStore(store: StoreVO): void {
   window.location.href = `tel:${store.contactNumber}`
 }
 
+// 「智能预约」悬浮胶囊：滚动右滑收起（露左端 48px 图标），停止滚动 240ms 滑回
+// 取舍说明：按设计定稿位置固定右下、不做碰撞上移（用户已确认中间停住可局部压住卡片底部，首屏/底部靠留白避让）
+const FAB_SCROLL_DEBOUNCE_MS = 240
+const FAB_SCROLL_THRESHOLD_PX = 6
+const fabCollapsed = ref(false)
+let fabStopTimer: ReturnType<typeof setTimeout> | null = null
+let fabLastY = 0
+let fabMoved = 0
+
+function readWindowY(): number {
+  return window.scrollY || document.documentElement.scrollTop || 0
+}
+
+function onWindowScroll(): void {
+  const y = readWindowY()
+  fabMoved += Math.abs(y - fabLastY)
+  fabLastY = y
+  if (fabMoved >= FAB_SCROLL_THRESHOLD_PX && !fabCollapsed.value) {
+    fabCollapsed.value = true
+  }
+  if (fabStopTimer !== null) {
+    clearTimeout(fabStopTimer)
+  }
+  fabStopTimer = setTimeout(() => {
+    fabStopTimer = null
+    fabMoved = 0
+    fabLastY = readWindowY()
+    fabCollapsed.value = false
+  }, FAB_SCROLL_DEBOUNCE_MS)
+}
+
 onMounted(() => {
   const kw = readRouteKeyword()
   keyword.value = kw
@@ -519,11 +549,18 @@ onMounted(() => {
   // 只触发一次列表查询，避免 init 与 watch 重复 reload；区域筛选并行加载且不阻塞列表
   void refreshList()
   void loadRegions()
+  fabLastY = readWindowY()
+  window.addEventListener('scroll', onWindowScroll, { passive: true })
 })
 
 onBeforeUnmount(() => {
   unmounted = true
   listSeq += 1
+  window.removeEventListener('scroll', onWindowScroll)
+  if (fabStopTimer !== null) {
+    clearTimeout(fabStopTimer)
+    fabStopTimer = null
+  }
 })
 </script>
 
@@ -673,6 +710,7 @@ onBeforeUnmount(() => {
             :class="{ 'store-card--closed': store.status !== 'OPEN' }"
             role="button"
             tabindex="0"
+            :aria-label="store.name + (store.status === 'OPEN' ? '，营业中' : '，已打烊') + '，点击进入门店详情'"
             @click="goDetail(store.id)"
             @keyup="onCardKeyup($event, store.id)"
           >
@@ -682,33 +720,23 @@ onBeforeUnmount(() => {
               </div>
               <div class="store-card__main">
                 <div class="store-card__name">
-                  <span class="store-card__title">{{ store.name }}</span>
+                  <h3 class="store-card__title">{{ store.name }}</h3>
                   <span class="tag" :class="store.status === 'OPEN' ? 'tag--ok tag--dot' : 'tag--muted'">{{ store.status === 'OPEN' ? '营业中' : '已打烊' }}</span>
                 </div>
                 <p class="store-card__addr">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 21s6.5-5.2 6.5-10.5a6.5 6.5 0 1 0-13 0C5.5 15.8 12 21 12 21Z" /><circle cx="12" cy="10.4" r="2.2" /></svg>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s7-5.6 7-11a7 7 0 1 0-14 0c0 5.4 7 11 7 11z" /><circle cx="12" cy="10" r="2.6" /></svg>
                   <span>{{ store.district ? `${store.city}${store.district} · ` : `${store.city} · ` }}{{ store.address }}</span>
                 </p>
                 <div class="store-card__meta">
-                  <b v-if="storeDistanceText(store)" class="store-card__km">{{ storeDistanceText(store) }}</b>
                   <b v-if="hoursRange(store)" class="store-card__hours">{{ hoursRange(store) }}</b>
+                  <span v-if="storeDistanceText(store)" class="store-card__km">{{ storeDistanceText(store) }}</span>
                 </div>
-                <button
-                  v-if="store.contactNumber"
-                  type="button"
-                  class="store-card__phone"
-                  :aria-label="'拨打门店电话 ' + store.contactNumber"
-                  @click.stop="callStore(store)"
-                >
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 16.5v2.7a1.8 1.8 0 0 1-2 1.8A18.2 18.2 0 0 1 3 4.2a1.8 1.8 0 0 1 1.8-2h2.7a1.8 1.8 0 0 1 1.8 1.5c.1.8.3 1.6.6 2.3a1.8 1.8 0 0 1-.4 1.9L8.3 9.1a15 15 0 0 0 6.6 6.6l1.2-1.2a1.8 1.8 0 0 1 1.9-.4c.7.3 1.5.5 2.3.6a1.8 1.8 0 0 1 1.5 1.8Z" /></svg>
-                  <span>{{ store.contactNumber }}</span>
-                </button>
               </div>
             </div>
-            <div class="store-card__actions">
+            <div class="store-ticket">
               <button
                 type="button"
-                class="k-btn k-btn--ghost k-btn--sm"
+                class="store-ticket__seg"
                 :disabled="!canNavigate(store)"
                 @click.stop="openNavigate(store)"
               >
@@ -716,7 +744,7 @@ onBeforeUnmount(() => {
               </button>
               <button
                 type="button"
-                class="k-btn k-btn--ghost k-btn--sm"
+                class="store-ticket__seg"
                 :disabled="!canCall(store)"
                 @click.stop="callStore(store)"
               >
@@ -724,10 +752,11 @@ onBeforeUnmount(() => {
               </button>
               <button
                 type="button"
-                class="k-btn k-btn--primary k-btn--sm k-btn--grow"
+                class="store-ticket__seg store-ticket__seg--book"
                 @click.stop="goDetail(store.id)"
               >
-                前往预订
+                <span>前往预订</span>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5l7 7-7 7" /></svg>
               </button>
             </div>
           </li>
@@ -744,15 +773,20 @@ onBeforeUnmount(() => {
       </PageState>
     </main>
 
-    <button
-      type="button"
-      class="ai-fab"
-      aria-label="AI 智能预约助手"
-      @click="goAi"
-    >
-      <span class="ai-fab__ico"><img :src="aiEntry" alt=""></span>
-      <span>AI 助手</span>
-    </button>
+    <div class="ai-fab-layer">
+      <button
+        type="button"
+        class="ai-fab"
+        :class="{ 'is-collapsed': fabCollapsed }"
+        aria-label="智能预约"
+        @click="goAi"
+      >
+        <span class="ai-fab__ico" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0" /><path d="M12 18v3" /><path d="M9 21h6" /><path d="M19 3.2l.55 1.5 1.5.55-1.5.55L19 7.3l-.55-1.5-1.5-.55 1.5-.55Z" fill="currentColor" stroke="none" /></svg>
+        </span>
+        <span class="ai-fab__txt">智能预约</span>
+      </button>
+    </div>
   </div>
 </template>
 
@@ -772,7 +806,7 @@ onBeforeUnmount(() => {
 }
 
 .stores-head {
-  padding: calc(18px + env(safe-area-inset-top)) 16px 2px;
+  padding: calc(8px + env(safe-area-inset-top)) 16px 0;
   box-sizing: border-box;
 }
 
@@ -788,7 +822,7 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   gap: 8px;
-  margin-top: 14px;
+  margin-top: 12px;
   height: 54px;
   background: #fff;
   border: 1px solid var(--line);
@@ -982,7 +1016,8 @@ onBeforeUnmount(() => {
 }
 
 .stores-body {
-  padding: 12px 0 8px;
+  /* 底部留白：胶囊 top 距视口底 = 50+8+48 = 106px（+safe-area），叠加 72px 留白后确保滚到底时末卡操作条完整位于胶囊上方 */
+  padding: 4px 0 calc(72px + 48px + env(safe-area-inset-bottom));
 }
 
 .cards {
@@ -998,20 +1033,27 @@ onBeforeUnmount(() => {
   background: #fff;
   border: 1px solid var(--line);
   border-radius: 20px;
-  padding: 14px 14px 12px;
-  cursor: pointer;
+  padding: 10px 14px 0;
   box-sizing: border-box;
+  cursor: pointer;
+  overflow: hidden;
+}
+
+.store-card:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
 }
 
 .store-card__top {
   display: flex;
-  gap: 12px;
+  align-items: flex-start;
+  gap: 10px;
 }
 
 .store-thumb {
-  width: 84px;
-  height: 84px;
-  flex: 0 0 84px;
+  width: 76px;
+  height: 76px;
+  flex: 0 0 76px;
   border-radius: 16px;
   overflow: hidden;
   background: #E6E9FA;
@@ -1024,8 +1066,13 @@ onBeforeUnmount(() => {
   display: block;
 }
 
+.store-card--closed .store-thumb__img {
+  filter: grayscale(1);
+  opacity: 0.55;
+}
+
 .store-card__main {
-  flex: 1;
+  flex: 1 1 0;
   min-width: 0;
 }
 
@@ -1033,28 +1080,38 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   gap: 6px;
-  flex-wrap: wrap;
-  line-height: 1.3;
+  min-width: 0;
+  line-height: 22px;
 }
 
 .store-card__title {
+  margin: 0;
+  flex: 1 1 auto;
+  min-width: 0;
   font-size: 16px;
+  line-height: 22px;
   font-weight: 700;
   color: var(--t1);
-  word-break: break-word;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .store-card--closed .store-card__title {
   color: var(--t2);
 }
 
+.store-card__name .tag {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
 .store-card__addr {
   display: flex;
+  align-items: flex-start;
   gap: 4px;
   margin: 5px 0 0;
-  font-size: 12px;
-  color: var(--t2);
-  line-height: 1.45;
+  min-width: 0;
 }
 
 .store-card__addr svg {
@@ -1065,95 +1122,112 @@ onBeforeUnmount(() => {
   color: var(--t3);
 }
 
+.store-card__addr span {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  font-size: 12px;
+  line-height: 17px;
+  color: var(--t2);
+  word-break: break-word;
+}
+
 .store-card__meta {
   display: flex;
   align-items: center;
-  gap: 6px;
-  margin-top: 4px;
-  font-size: 12px;
-  color: var(--t3);
-  font-family: var(--num);
+  gap: 8px;
   flex-wrap: wrap;
+  margin-top: 5px;
 }
 
-.store-card__meta b {
-  font-weight: 600;
-  color: var(--t2);
-}
-
-.store-card__meta .store-card__hours {
+.store-card__hours {
   font-family: var(--num);
   font-size: 13px;
+  line-height: 20px;
   font-weight: 700;
   color: var(--t2);
-}
-
-.store-card__phone {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  height: 34px;
-  margin-top: 8px;
-  padding: 0 10px;
-  border-radius: 999px;
-  border: 1px solid #D5DCFF;
-  background: var(--primary-soft);
-  color: var(--primary-deep);
-  font-size: 13px;
-  font-weight: 700;
-  font-family: var(--num);
   letter-spacing: 0.2px;
-  cursor: pointer;
+  white-space: nowrap;
 }
 
-.store-card__phone:active {
-  background: var(--primary-soft-2);
-}
-
-.store-card__phone svg {
-  width: 13px;
-  height: 13px;
-}
-
-.store-card__meta .store-card__km {
+.store-card__km {
   display: inline-flex;
   align-items: center;
   height: 22px;
-  padding: 0 7px;
-  border-radius: 6px;
+  padding: 0 8px;
+  border-radius: 7px;
   background: var(--primary-soft);
   color: var(--primary-deep);
-  font-family: var(--font);
+  font-family: var(--num);
   font-size: 12px;
+  line-height: 22px;
+  font-weight: 700;
+  white-space: nowrap;
+  letter-spacing: 0.1px;
+}
+
+/* 票券式三段操作条：贴卡片底边，顶边 1px 虚线票根，底角随卡片 20px 圆角裁切 */
+.store-ticket {
+  display: flex;
+  align-items: stretch;
+  height: 46px;
+  margin: 10px -14px 0;
+  border-top: 1px dashed var(--line-2);
+  border-radius: 0 0 19px 19px;
+  overflow: hidden;
+}
+
+.store-ticket__seg {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 46px;
+  border: 0;
+  background: var(--surface-2);
+  color: var(--t1);
+  font-size: 14px;
+  font-weight: 600;
+  font-family: inherit;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  padding: 0;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.store-ticket__seg + .store-ticket__seg::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 12px;
+  bottom: 12px;
+  width: 1px;
+  background: var(--line);
+}
+
+.store-ticket__seg--book {
+  flex: 1.25 1 0;
+  background: var(--primary);
+  color: #fff;
   font-weight: 700;
 }
 
-.store-card__meta i {
-  width: 3px;
-  height: 3px;
-  border-radius: 50%;
-  background: var(--t4);
-  display: inline-block;
+.store-ticket__seg--book::before {
+  background: rgba(255, 255, 255, 0.26);
 }
 
-.store-card__actions {
-  display: flex;
-  gap: 8px;
-  margin-top: 12px;
-  padding-top: 12px;
-  border-top: 1px solid var(--line);
+.store-ticket__seg--book svg {
+  width: 14px;
+  height: 14px;
 }
 
-.store-card__actions .k-btn {
-  flex: 0 0 auto;
-}
-
-.store-card__actions .k-btn--grow {
-  flex: 1 1 0;
-}
-
-.store-card__actions .k-btn:disabled {
-  opacity: 0.55;
+.store-ticket__seg:disabled {
+  background: #E6E9F1;
+  color: var(--t4);
+  cursor: not-allowed;
 }
 
 .stores-body :deep(.van-list__finished-text),
@@ -1164,39 +1238,80 @@ onBeforeUnmount(() => {
   text-align: center;
 }
 
-.ai-fab {
+/* 「智能预约」悬浮入口：固定裁切层负责裁掉滑出屏幕右缘的部分，不产生横向滚动、不遮挡其他元素点击 */
+.ai-fab-layer {
   position: fixed;
-  right: 14px;
-  bottom: calc(80px + env(safe-area-inset-bottom));
-  height: 50px;
-  padding: 0 16px 0 7px;
-  border-radius: 999px;
-  border: 0;
-  background: var(--ink);
-  color: #fff;
-  display: flex;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 25;
+}
+
+.ai-fab {
+  --fab-w: 129px;
+  position: absolute;
+  right: 12px;
+  bottom: calc(50px + env(safe-area-inset-bottom) + 8px);
+  display: inline-flex;
   align-items: center;
   gap: 8px;
-  font-size: 14px;
-  font-weight: 700;
+  width: var(--fab-w);
+  height: 48px;
+  padding: 0 12px 0 6px;
+  border-radius: 999px;
+  border: 1px solid var(--line-2);
+  background: #fff;
+  color: var(--t1);
   font-family: inherit;
-  box-shadow: 0 10px 26px rgba(11, 14, 36, 0.32);
-  z-index: 20;
+  font-size: 15px;
+  font-weight: 800;
+  letter-spacing: 0.3px;
+  white-space: nowrap;
+  box-shadow: 0 10px 26px rgba(11, 14, 36, 0.16), 0 2px 6px rgba(11, 14, 36, 0.06);
+  cursor: pointer;
+  pointer-events: auto;
+  box-sizing: border-box;
+  transform: translateX(0);
+  transition: transform 340ms cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform;
+}
+
+.ai-fab:not(.is-collapsed):active {
+  transform: scale(0.97);
 }
 
 .ai-fab__ico {
   width: 36px;
   height: 36px;
-  border-radius: 50%;
-  background: var(--primary);
-  overflow: hidden;
   flex: 0 0 36px;
+  border-radius: 12px;
+  background: var(--accent);
+  color: #fff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.2);
 }
 
-.ai-fab__ico img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  display: block;
+.ai-fab__ico svg {
+  width: 21px;
+  height: 21px;
+}
+
+.ai-fab__txt {
+  flex: 0 0 auto;
+  display: inline-block;
+}
+
+.ai-fab.is-collapsed {
+  transform: translateX(calc(100% - 36px));
+  transition: transform 300ms cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ai-fab,
+  .ai-fab.is-collapsed {
+    transition: none;
+  }
 }
 </style>
