@@ -1,15 +1,17 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import dayjs from 'dayjs'
 import { pageMyBookings } from '@/api/booking'
+import { listStores } from '@/api/store'
+import storeThumb from '@/assets/images/store-thumb.jpg'
 import { useAuthStore } from '@/stores/auth'
-import { formatAmount } from '@/utils/format'
+import { formatAmount, formatBusinessHours } from '@/utils/format'
 import type { BookingStatus, BookingVO } from '@/types/booking'
+import type { StoreVO } from '@/types/store'
 
 /**
- * 首页（Night Signal）：墨色头部 + 随机主标题 + 真实门店搜索 + AI 助手入口 + 进行中/待使用预约
- * 删除充值/余额/积分/优惠券/团购/客服/邀请/品牌活动等占位模块
+ * 首页（Night Signal 浅色版）：浅色顶部（品牌/问候/随机标题/真实搜索）+ AI 助手卡片 + 精选门店 + 最近预约
  */
 const router = useRouter()
 const auth = useAuthStore()
@@ -33,9 +35,17 @@ const HERO_TITLES: readonly string[] = [
 /** 最近预约每状态最多拉取条数：接口默认按 createdAt DESC，本地再按业务时间重排 */
 const RECENT_FETCH_SIZE = 50
 const RECENT_SHOW_LIMIT = 2
+const FEATURED_STORE_SIZE = 3
 
 const heroTitle = ref(HERO_TITLES[Math.floor(Math.random() * HERO_TITLES.length)] ?? '选个时段，开唱')
 const searchKeyword = ref('')
+
+const featuredStores = ref<StoreVO[]>([])
+const storesLoading = ref(false)
+const storesError = ref(false)
+let featuredSeq = 0
+let unmounted = false
+
 const recentList = ref<BookingVO[]>([])
 const loading = ref(false)
 const unavailable = ref(false)
@@ -64,6 +74,28 @@ const greeting = computed(() => {
   return auth.isLoggedIn ? `${word}，${auth.nickname}` : `欢迎来到 ${APP_TITLE}`
 })
 
+async function loadFeaturedStores(): Promise<void> {
+  const seq = ++featuredSeq
+  storesLoading.value = true
+  storesError.value = false
+  try {
+    const result = await listStores(
+      { page: 1, size: FEATURED_STORE_SIZE, status: 'OPEN' },
+      { silent: true },
+    )
+    if (seq !== featuredSeq || unmounted) return
+    featuredStores.value = result.records.slice(0, FEATURED_STORE_SIZE)
+  } catch {
+    if (seq !== featuredSeq || unmounted) return
+    featuredStores.value = []
+    storesError.value = true
+  } finally {
+    if (seq === featuredSeq && !unmounted) {
+      storesLoading.value = false
+    }
+  }
+}
+
 async function loadRecent(): Promise<void> {
   if (!auth.isLoggedIn) {
     recentList.value = []
@@ -78,7 +110,6 @@ async function loadRecent(): Promise<void> {
       pageMyBookings({ page: 1, size: RECENT_FETCH_SIZE, status: 'IN_USE' }, { silent: true }),
       pageMyBookings({ page: 1, size: RECENT_FETCH_SIZE, status: 'CONFIRMED' }, { silent: true }),
     ])
-    // 两次请求之间状态可能流转导致同一 booking 重复出现，按 bookingId 去重
     const dedup = new Map<string, BookingVO>()
     for (const item of [...inUseResult.records, ...confirmedResult.records]) {
       if (item.bookingStatus === 'IN_USE' || item.bookingStatus === 'CONFIRMED') {
@@ -101,6 +132,11 @@ async function loadRecent(): Promise<void> {
   }
 }
 
+function storeAddressLine(s: StoreVO): string {
+  const prefix = s.district ? `${s.city}${s.district} · ` : `${s.city} · `
+  return `${prefix}${s.address}`
+}
+
 function onSearch(): void {
   const kw = searchKeyword.value.trim()
   if (kw) {
@@ -112,6 +148,17 @@ function onSearch(): void {
 
 function goStores(): void {
   void router.push('/stores')
+}
+
+function goStoreDetail(id: string): void {
+  void router.push(`/stores/${id}`)
+}
+
+function onStoreKeyup(event: KeyboardEvent, id: string): void {
+  if (event.key === 'Enter' || event.key === ' ') {
+    event.preventDefault()
+    goStoreDetail(id)
+  }
 }
 
 function goAi(): void {
@@ -139,7 +186,13 @@ function goBookingDetail(item: BookingVO): void {
 }
 
 onMounted(() => {
+  void loadFeaturedStores()
   void loadRecent()
+})
+
+onBeforeUnmount(() => {
+  unmounted = true
+  featuredSeq += 1
 })
 </script>
 
@@ -150,7 +203,7 @@ onMounted(() => {
         <span class="brand-mark" aria-hidden="true">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13" /><circle cx="6" cy="18" r="3" /><circle cx="18" cy="16" r="3" /></svg>
         </span>
-        <span>{{ APP_TITLE }}</span>
+        <span class="home-brand__name">{{ APP_TITLE }}</span>
         <button
           type="button"
           class="home-ava"
@@ -176,7 +229,6 @@ onMounted(() => {
         >
         <button type="submit" class="home-search__btn">搜索</button>
       </form>
-      <div class="home-eq" aria-hidden="true"><i /><i /><i /><i /><i /></div>
     </header>
 
     <main class="home-body">
@@ -197,6 +249,100 @@ onMounted(() => {
         </span>
       </button>
 
+      <section class="featured">
+        <div class="home-sec">
+          <h2>精选门店</h2>
+          <button
+            type="button"
+            @click="goStores"
+          >
+            全部门店
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg>
+          </button>
+        </div>
+
+        <div
+          v-if="storesLoading"
+          class="skel-card"
+          aria-busy="true"
+        >
+          <div class="skel skel-line w40" />
+          <div class="skel skel-line w80 tall" />
+          <div class="skel skel-line w55" />
+        </div>
+
+        <div
+          v-else-if="storesError"
+          class="guide"
+        >
+          <b>门店加载失败</b>
+          <p>可重试加载，或直接查看全部门店</p>
+          <button
+            type="button"
+            class="k-btn k-btn--soft k-btn--sm"
+            @click="loadFeaturedStores"
+          >
+            重试
+          </button>
+          <button
+            type="button"
+            class="k-btn k-btn--ghost k-btn--sm"
+            @click="goStores"
+          >
+            查看全部门店
+          </button>
+        </div>
+
+        <div
+          v-else-if="!featuredStores.length"
+          class="guide"
+        >
+          <b>暂无营业门店</b>
+          <p>稍后再来看看，或前往门店列表查看</p>
+          <button
+            type="button"
+            class="k-btn k-btn--primary k-btn--sm"
+            @click="goStores"
+          >
+            查看全部门店
+          </button>
+        </div>
+
+        <div
+          v-else
+          class="feat-list"
+        >
+          <article
+            v-for="item in featuredStores"
+            :key="item.id"
+            class="feat-card"
+            role="button"
+            tabindex="0"
+            @click="goStoreDetail(item.id)"
+            @keyup="onStoreKeyup($event, item.id)"
+          >
+            <div class="feat-card__thumb">
+              <img :src="storeThumb" alt="" class="feat-card__img">
+            </div>
+            <div class="feat-card__main">
+              <div class="feat-card__name">
+                <span class="feat-card__title">{{ item.name }}</span>
+                <span class="tag tag--ok tag--dot">{{ item.status === 'OPEN' ? '营业中' : '已打烊' }}</span>
+              </div>
+              <p class="feat-card__addr">
+                {{ storeAddressLine(item) }}
+              </p>
+              <p
+                v-if="formatBusinessHours(item.openTime, item.closeTime)"
+                class="feat-card__hours"
+              >
+                {{ formatBusinessHours(item.openTime, item.closeTime) }}
+              </p>
+            </div>
+          </article>
+        </div>
+      </section>
+
       <section class="recent">
         <div class="home-sec">
           <h2>最近预约</h2>
@@ -206,7 +352,7 @@ onMounted(() => {
             @click="goOrders"
           >
             全部
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 6 6 6-6 6" /></svg>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg>
           </button>
         </div>
 
@@ -237,7 +383,7 @@ onMounted(() => {
             <div class="recent-card__name">{{ item.storeName }}</div>
             <div class="recent-card__meta">{{ item.roomName }} · {{ item.setMealName }} · {{ formatAmount(item.packagePrice) }}</div>
             <div class="recent-card__foot">
-              <span>预约号 {{ item.bookingNo }}</span>
+              <span v-if="item.orderNo">订单号 {{ item.orderNo }}</span>
               <span class="go">查看详情 ›</span>
             </div>
           </article>
@@ -315,11 +461,9 @@ onMounted(() => {
 
 .home-hero {
   position: relative;
-  padding: calc(18px + env(safe-area-inset-top)) 20px 26px;
-  background: var(--ink);
-  color: #fff;
-  border-radius: 0 0 30px 30px;
-  overflow: hidden;
+  padding: calc(14px + env(safe-area-inset-top)) 16px 4px;
+  background: var(--bg);
+  color: var(--t1);
   box-sizing: border-box;
 }
 
@@ -330,6 +474,7 @@ onMounted(() => {
   font-size: 14px;
   font-weight: 700;
   letter-spacing: 0.2px;
+  color: var(--t1);
 }
 
 .brand-mark {
@@ -349,13 +494,17 @@ onMounted(() => {
   height: 15px;
 }
 
+.home-brand__name {
+  min-width: 0;
+}
+
 .home-ava {
   margin-left: auto;
   width: 38px;
   height: 38px;
   border-radius: 50%;
-  border: 1px solid rgba(255, 255, 255, 0.22);
-  background: rgba(255, 255, 255, 0.08);
+  border: 0;
+  background: var(--ink);
   color: #fff;
   font-size: 14px;
   font-weight: 700;
@@ -363,14 +512,15 @@ onMounted(() => {
   align-items: center;
   justify-content: center;
   padding: 0;
+  flex: 0 0 38px;
 }
 
 .home-greet {
-  margin: 24px 0 0;
+  margin: 18px 0 0;
   font-size: 14px;
-  color: rgba(255, 255, 255, 0.74);
-  max-width: 75%;
-  word-break: break-all;
+  color: var(--t2);
+  max-width: 85%;
+  word-break: break-word;
 }
 
 .home-title {
@@ -381,7 +531,7 @@ onMounted(() => {
   line-height: 38px;
   min-height: 38px;
   white-space: nowrap;
-  color: #fff;
+  color: var(--t1);
 }
 
 .title-dot {
@@ -394,12 +544,12 @@ onMounted(() => {
   gap: 8px;
   width: 100%;
   height: 52px;
-  margin-top: 18px;
+  margin-top: 16px;
   padding: 0 4px 0 14px;
   border-radius: 16px;
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  background: rgba(255, 255, 255, 0.08);
-  color: rgba(255, 255, 255, 0.8);
+  border: 1px solid var(--line);
+  background: #fff;
+  color: var(--t3);
   font-size: 14px;
   text-align: left;
   box-sizing: border-box;
@@ -417,14 +567,14 @@ onMounted(() => {
   border: 0;
   outline: none;
   background: transparent;
-  color: #fff;
+  color: var(--t1);
   font-size: 14px;
   font-family: inherit;
   line-height: 20px;
 }
 
 .home-search__input::placeholder {
-  color: rgba(255, 255, 255, 0.62);
+  color: var(--t4);
 }
 
 .home-search__input::-webkit-search-cancel-button {
@@ -448,31 +598,8 @@ onMounted(() => {
   flex: 0 0 auto;
 }
 
-.home-eq {
-  position: absolute;
-  right: 20px;
-  top: calc(72px + env(safe-area-inset-top));
-  display: flex;
-  align-items: flex-end;
-  gap: 5px;
-  height: 62px;
-  pointer-events: none;
-}
-
-.home-eq i {
-  width: 5px;
-  border-radius: 3px;
-  background: rgba(255, 255, 255, 0.12);
-}
-
-.home-eq i:nth-child(1) { height: 22px; }
-.home-eq i:nth-child(2) { height: 44px; background: var(--primary); }
-.home-eq i:nth-child(3) { height: 30px; }
-.home-eq i:nth-child(4) { height: 58px; background: var(--accent); }
-.home-eq i:nth-child(5) { height: 36px; background: rgba(255, 255, 255, 0.22); }
-
 .home-body {
-  padding: 14px 16px 8px;
+  padding: 12px 16px 8px;
 }
 
 .ai-card {
@@ -548,7 +675,7 @@ onMounted(() => {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin: 18px 2px 10px;
+  margin: 16px 2px 10px;
 }
 
 .home-sec h2 {
@@ -573,6 +700,76 @@ onMounted(() => {
 .home-sec button svg {
   width: 14px;
   height: 14px;
+}
+
+.feat-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.feat-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  padding: 12px;
+  cursor: pointer;
+  box-sizing: border-box;
+}
+
+.feat-card__thumb {
+  width: 64px;
+  height: 64px;
+  flex: 0 0 64px;
+  border-radius: 13px;
+  overflow: hidden;
+  background: #E6E9FA;
+}
+
+.feat-card__img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.feat-card__main {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.feat-card__name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  line-height: 1.3;
+}
+
+.feat-card__title {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--t1);
+  word-break: break-word;
+}
+
+.feat-card__addr {
+  margin: 4px 0 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--t2);
+  word-break: break-word;
+}
+
+.feat-card__hours {
+  margin: 3px 0 0;
+  font-family: var(--num);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--t3);
 }
 
 .recent-list {
@@ -627,9 +824,11 @@ onMounted(() => {
   border-top: 1px dashed var(--line-2);
   font-size: 12px;
   color: var(--t3);
+  font-variant-numeric: tabular-nums;
 }
 
 .recent-card__foot .go {
+  margin-left: auto;
   color: var(--primary);
   font-weight: 700;
   font-size: 13px;

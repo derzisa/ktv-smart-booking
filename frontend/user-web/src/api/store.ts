@@ -30,8 +30,11 @@ export interface StoreListQuery {
 }
 
 /** GET /api/stores —— 门店列表（分页） */
-export function listStores(params: StoreListQuery = {}): Promise<PageResult<StoreVO>> {
-  return request.get<PageResult<StoreVO>>('/stores', { params })
+export function listStores(
+  params: StoreListQuery = {},
+  options: { silent?: boolean } = {},
+): Promise<PageResult<StoreVO>> {
+  return request.get<PageResult<StoreVO>>('/stores', { params, silent: options.silent })
 }
 
 /** GET /api/stores/regions —— 门店省/市/区县去重列表（仅 status 有值时传参） */

@@ -11,7 +11,7 @@ import roomThumb from '@/assets/images/room-thumb.jpg'
 import { browseStoreRooms, getStore } from '@/api/store'
 import { listRoomRealtime } from '@/api/booking'
 import { getErrorMessage } from '@/utils/request'
-import { formatAmount, formatHm } from '@/utils/format'
+import { formatAmount, formatBusinessHours } from '@/utils/format'
 import type { RoomRealtimeVO } from '@/types/booking'
 import type { BrowseRoomVO, PackageVO, StoreVO } from '@/types/store'
 
@@ -103,7 +103,7 @@ const roomsEmpty = computed(
   () => !loading.value && errorMessage.value === '' && sortedRooms.value.length === 0,
 )
 
-function statusText(room: BrowseRoomVO): { text: string; tone: 'free' | 'busy' | 'off' } {
+function statusText(room: BrowseRoomVO): { text: string; tone: 'free' | 'busy' | 'inuse' | 'off' } {
   if (room.status !== 'ENABLED') {
     return { text: '不可用', tone: 'off' }
   }
@@ -113,7 +113,7 @@ function statusText(room: BrowseRoomVO): { text: string; tone: 'free' | 'busy' |
   }
   const end = live.endsAt ? dayjs(live.endsAt).tz(TZ).format('HH:mm') : ''
   if (live.status === 'IN_USE') {
-    return { text: end ? `使用中 ${end}结束` : '使用中', tone: 'busy' }
+    return { text: end ? `使用中 ${end}结束` : '使用中', tone: 'inuse' }
   }
   if (live.status === 'BOOKED') {
     return { text: end ? `已预定 ${end}结束` : '已预定', tone: 'busy' }
@@ -151,10 +151,8 @@ function capacityText(room: BrowseRoomVO): string {
 
 const storeHoursText = computed(() => {
   const current = store.value
-  if (!current || !current.openTime) {
-    return ''
-  }
-  return `${formatHm(current.openTime)}–${formatHm(current.closeTime)} 营业`
+  const hours = formatBusinessHours(current?.openTime, current?.closeTime)
+  return hours ? `${hours} 营业` : ''
 })
 
 const storeStatusTag = computed(() =>
@@ -164,7 +162,8 @@ const storeStatusTag = computed(() =>
 )
 
 function roomTagClass(tone: string): string {
-  if (tone === 'free') return 'tag--free tag--dot'
+  if (tone === 'free') return 'room-tag--free tag--dot'
+  if (tone === 'inuse') return 'tag--danger tag--dot'
   if (tone === 'busy') return 'tag--busy tag--dot'
   return 'tag--muted'
 }
@@ -673,5 +672,9 @@ onMounted(() => {
   font-size: 12px;
   color: var(--t3);
   padding: 16px 0 12px;
+}
+.room-tag--free {
+  background: #E7F7ED;
+  color: #157A45;
 }
 </style>

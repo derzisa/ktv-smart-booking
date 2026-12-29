@@ -159,7 +159,6 @@ function onConfirm(): void {
       <div class="a-title">{{ proposal.summary.storeName }}</div>
       <div class="a-sub">{{ proposal.summary.roomName }}</div>
       <div class="a-rows">
-        <div class="a-row"><span>预约号</span><b>{{ proposal.summary.bookingNo }}</b></div>
         <div class="a-row"><span>开始时间</span><b>{{ shortDateTime(proposal.summary.startTime) }}</b></div>
         <div class="a-row">
           <span>当前状态</span>

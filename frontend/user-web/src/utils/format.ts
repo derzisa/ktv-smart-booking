@@ -59,6 +59,23 @@ export function formatHm(value?: string): string {
   return `${String(Number(matched[1])).padStart(2, '0')}:${matched[2]}`
 }
 
+
+/**
+ * 营业时间展示：跨夜（close <= open）带「次日」前缀；缺值或非法格式返回 ''。
+ * 例：10:00:00/04:00:00 → 10:00–次日04:00；10:00:00/22:00:00 → 10:00–22:00。
+ */
+export function formatBusinessHours(openTime?: string, closeTime?: string): string {
+  if (!openTime || !closeTime) {
+    return ''
+  }
+  const open = formatHm(openTime)
+  const close = formatHm(closeTime)
+  if (!/^\d{2}:\d{2}$/.test(open) || !/^\d{2}:\d{2}$/.test(close)) {
+    return ''
+  }
+  return close <= open ? `${open}–次日${close}` : `${open}–${close}`
+}
+
 /**
  * 提交用时间：必须是带 +08:00 偏移的 ISO-8601（AGENTS §5.5）
  * 禁止用 new Date().toISOString()，那会变成 UTC，后端按本地时间存会错 8 小时。
