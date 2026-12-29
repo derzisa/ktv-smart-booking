@@ -1,5 +1,5 @@
 import { request } from '@/utils/request'
-import type { BookingCreationAcceptedVO, BookingCreatedVO } from '@/types/booking'
+import type { BookingCreatedVO } from '@/types/booking'
 import type {
   AiChatCancelRequest,
   AiChatRequest,
@@ -38,11 +38,12 @@ export function aiChatCancel(payload: AiChatCancelRequest): Promise<unknown> {
   })
 }
 
-export type AiConfirmResult = BookingCreatedVO | BookingCreationAcceptedVO | null
+/** BOOK 确认成功返回 BookingCreatedVO；CANCEL 确认成功返回 null */
+export type AiConfirmResult = BookingCreatedVO | null
 
 /**
  * POST /api/ai/confirm
- * confirmToken 一次性消费；BOOK 200/202、CANCEL 200(null)，错误码由助手页逐项提示。
+ * confirmToken 一次性消费；BOOK 200(BookingCreatedVO)、CANCEL 200(null)，错误码由助手页逐项提示。
  * silent=true 避免请求层统一 toast 覆盖页面按 40901/40902/40903/40302/42901/50301 的明确文案。
  */
 export function aiConfirm(confirmToken: string): Promise<AiConfirmResult> {

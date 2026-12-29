@@ -1,11 +1,7 @@
 import dayjs from 'dayjs'
 import utc from 'dayjs/plugin/utc'
 import timezone from 'dayjs/plugin/timezone'
-import type {
-  BookingCreationAcceptedVO,
-  BookingCreationStatusVO,
-  BookingCreatedVO,
-} from '@/types/booking'
+import type { BookingCreatedVO } from '@/types/booking'
 import type {
   AiAttachment,
   AiBookProposal,
@@ -30,7 +26,6 @@ const CANCEL_TOKEN = 'mock-token-cancel'
 const SLOW_CANCEL_DELAY_MS = 12_000
 
 const consumedTokens = new Set<string>()
-const pendingAiAsync = new Map<string, { polls: number; booking: BookingCreatedVO }>()
 let bookingSeq = 0
 const cancelledMockTurns = new Set<string>()
 
@@ -476,39 +471,11 @@ const aiConfirmHandler: MockHandler = async (config) => {
   if ('code' in booking) {
     return { ...booking, httpStatus: booking.httpStatus ?? 409, delay: 300 }
   }
-  if (flag('mockAiAsync')) {
-    pendingAiAsync.set(booking.bookingId, { polls: 0, booking })
-    const accepted: BookingCreationAcceptedVO = {
-      reservationId: booking.bookingId,
-      status: 'PENDING',
-    }
-    return { httpStatus: 202, code: 0, message: 'OK', data: accepted, delay: 350 }
-  }
   return { code: 0, message: 'OK', data: booking, delay: 350 }
-}
-
-const aiCreationStatusHandler: MockHandler = (config, pathParams) => {
-  const reservationId = pathParams.reservationId ?? ''
-  const entry = pendingAiAsync.get(reservationId)
-  if (!entry) {
-    const fallback = bookingMockHandlers['GET /bookings/:reservationId/creation-status']
-    return fallback
-      ? fallback(config, pathParams)
-      : { code: 0, message: 'OK', data: { status: 'PENDING' }, delay: 120 }
-  }
-  if (entry.polls === 0) {
-    entry.polls += 1
-    const data: BookingCreationStatusVO = { status: 'PENDING' }
-    return { code: 0, message: 'OK', data, delay: 120 }
-  }
-  pendingAiAsync.delete(reservationId)
-  const data: BookingCreationStatusVO = { status: 'SUCCESS', booking: entry.booking }
-  return { code: 0, message: 'OK', data, delay: 120 }
 }
 
 export const aiMockHandlers: Record<string, MockHandler> = {
   'POST /ai/chat': aiChatHandler,
   'POST /ai/chat/cancel': aiChatCancelHandler,
   'POST /ai/confirm': aiConfirmHandler,
-  'GET /bookings/:reservationId/creation-status': aiCreationStatusHandler,
 }

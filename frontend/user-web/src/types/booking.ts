@@ -1,5 +1,5 @@
 /**
- * 预约交易域模型 —— 逐字段对齐 `docs/api/openapi.yaml` v4.0.0
+ * 预约交易域模型 —— 逐字段对齐 `docs/api/openapi.yaml` v4.6.0
  * 时间一律 ISO-8601 带 +08:00；金额整数分；ID 字符串。
  */
 
@@ -61,20 +61,7 @@ export interface BookingCreateDTO {
   startTime: string
 }
 
-/** V4 异步落库受理结果（POST /api/bookings 202） */
-export interface BookingCreationAcceptedVO {
-  reservationId: string
-  status: 'PENDING'
-}
-
-/** V4 异步创建预约处理状态（GET /api/bookings/{reservationId}/creation-status） */
-export interface BookingCreationStatusVO {
-  status: 'PENDING' | 'SUCCESS' | 'FAILED'
-  booking?: BookingCreatedVO | null
-  code?: number | null
-  message?: string | null
-}
-
+/** POST /api/bookings 200 同步创建结果 / AI confirm BOOK 200 同步结果 */
 export interface BookingCreatedVO {
   bookingId: string
   bookingNo: string

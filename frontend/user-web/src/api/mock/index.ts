@@ -148,7 +148,7 @@ export const mockAdapter: AxiosAdapter = async (config) => {
 /**
  * 交易域 mock：拦 /bookings、/orders 与 /ai（AI 属于 transaction-service），
  * 其余请求原样放行到真实后端；用于 transaction-service 未部署、但 store/user 服务已就绪的过渡期
- * （VITE_USE_MOCK_BOOKING=true）。creation-status 由 ai.mock 按需兜底 booking.mock。
+ * （VITE_USE_MOCK_BOOKING=true）。
  */
 const bookingAndAiHandlers: Record<string, MockHandler> = {
   ...bookingMockHandlers,
